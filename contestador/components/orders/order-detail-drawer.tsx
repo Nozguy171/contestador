@@ -119,11 +119,11 @@ export function OrderDetailDrawer({ order, open, onOpenChange, onStatusChange, i
             </div>
 
             {order.paymentMethod === "cash" && order.cashChangeFor && order.cashChangeFor > order.total ? (
-              <div className="flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50 p-3">
-                <DollarSign className="mt-0.5 h-4 w-4 text-amber-700" />
+              <div className="flex items-start gap-3 rounded-xl border border-warning/25 bg-warning/10 p-3">
+                <DollarSign className="mt-0.5 h-4 w-4 text-warning" />
                 <div>
-                  <p className="text-sm font-medium text-amber-900">Se ocupa cambio</p>
-                  <p className="text-sm text-amber-800">Paga con {formatCurrency(order.cashChangeFor)} · entregar {formatCurrency(order.changeDue ?? order.cashChangeFor - order.total)}</p>
+                  <p className="text-sm font-medium text-warning">Se ocupa cambio</p>
+                  <p className="text-sm text-warning">Paga con {formatCurrency(order.cashChangeFor)} · entregar {formatCurrency(order.changeDue ?? order.cashChangeFor - order.total)}</p>
                 </div>
               </div>
             ) : null}
@@ -158,7 +158,7 @@ export function OrderDetailDrawer({ order, open, onOpenChange, onStatusChange, i
                         </p>
                       ) : null}
                       {item.notes ? (
-                        <p className="mt-0.5 text-xs font-medium text-amber-700">Nota: {item.notes}</p>
+                        <p className="mt-0.5 text-xs font-medium text-warning">Nota: {item.notes}</p>
                       ) : null}
                     </div>
                     <span className="shrink-0 text-sm font-medium">
@@ -173,7 +173,7 @@ export function OrderDetailDrawer({ order, open, onOpenChange, onStatusChange, i
                     <span>{formatCurrency(order.subtotal)}</span>
                   </div>
                   {order.discount > 0 ? (
-                    <div className="flex justify-between gap-3 text-sm text-emerald-700">
+                    <div className="flex justify-between gap-3 text-sm text-success">
                       <span>Promoción{order.promotionName ? ` · ${order.promotionName}` : ""}</span>
                       <span>-{formatCurrency(order.discount)}</span>
                     </div>

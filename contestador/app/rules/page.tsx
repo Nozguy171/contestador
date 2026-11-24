@@ -95,13 +95,13 @@ export default function RulesPage() {
           <Button className="rounded-xl" disabled={isLoading || isSaving} onClick={() => void save()}><Save className="mr-2 h-4 w-4" />{isSaving ? "Guardando..." : "Guardar"}</Button>
         </div>
 
-        {errorMessage ? <Card className="border-red-200 bg-red-50"><CardContent className="py-4 text-sm text-red-700">{errorMessage}</CardContent></Card> : null}
-        {successMessage ? <Card className="border-emerald-200 bg-emerald-50"><CardContent className="py-4 text-sm text-emerald-700">{successMessage}</CardContent></Card> : null}
+        {errorMessage ? <Card className="border-destructive/25 bg-destructive/10"><CardContent className="py-4 text-sm text-destructive">{errorMessage}</CardContent></Card> : null}
+        {successMessage ? <Card className="border-success/25 bg-success/10"><CardContent className="py-4 text-sm text-success">{successMessage}</CardContent></Card> : null}
 
         {isLoading ? <Card><CardContent className="py-12 text-center text-sm text-muted-foreground">Cargando configuración...</CardContent></Card> : (
           <div className="grid items-start gap-6 lg:grid-cols-2">
             <Card>
-              <CardHeader><CardTitle className="flex items-center gap-2 text-base"><Truck className="h-5 w-5 text-violet-600" />Entrega</CardTitle><CardDescription>Activa domicilio y define sus importes.</CardDescription></CardHeader>
+              <CardHeader><CardTitle className="flex items-center gap-2 text-base"><Truck className="h-5 w-5 text-highlight" />Entrega</CardTitle><CardDescription>Activa domicilio y define sus importes.</CardDescription></CardHeader>
               <CardContent className="space-y-5">
                 <div className="flex items-center justify-between gap-4 rounded-xl border border-border p-4"><div><p className="text-sm font-medium">Pedidos a domicilio</p><p className="text-xs text-muted-foreground">Si está apagado sólo se permite recoger.</p></div><Switch checked={delivery.enabled} onCheckedChange={(enabled) => setDelivery({ ...delivery, enabled })} /></div>
                 <div className="grid gap-4 sm:grid-cols-2">
@@ -114,7 +114,7 @@ export default function RulesPage() {
             </Card>
 
             <Card>
-              <CardHeader><CardTitle className="flex items-center gap-2 text-base"><CreditCard className="h-5 w-5 text-emerald-600" />Pagos</CardTitle><CardDescription>Muestra únicamente formas de pago realmente aceptadas.</CardDescription></CardHeader>
+              <CardHeader><CardTitle className="flex items-center gap-2 text-base"><CreditCard className="h-5 w-5 text-success" />Pagos</CardTitle><CardDescription>Muestra únicamente formas de pago realmente aceptadas.</CardDescription></CardHeader>
               <CardContent className="space-y-4">
                 <PaymentToggle label="Efectivo" checked={payment.cash} onChange={(cash) => setPayment({ ...payment, cash })} icon={<DollarSign className="h-4 w-4" />} />
                 <PaymentToggle label="Tarjeta" checked={payment.card} onChange={(card) => setPayment({ ...payment, card })} icon={<CreditCard className="h-4 w-4" />} />
@@ -125,7 +125,7 @@ export default function RulesPage() {
               </CardContent>
             </Card>
 
-            <Card className="border-blue-200 bg-blue-50/50 lg:col-span-2"><CardContent className="flex items-start gap-3 py-4"><ShieldCheck className="mt-0.5 h-5 w-5 text-blue-600" /><div><p className="text-sm font-semibold">Estas reglas sí son autoritativas</p><p className="text-xs text-muted-foreground">El backend vuelve a calcular precios, mínimos, envío y pagos antes de guardar. Se retiró de esta pantalla el JSON técnico que no se aplicaba de forma confiable.</p></div></CardContent></Card>
+            <Card className="border-info/25 bg-info/5 lg:col-span-2"><CardContent className="flex items-start gap-3 py-4"><ShieldCheck className="mt-0.5 h-5 w-5 text-info" /><div><p className="text-sm font-semibold">Estas reglas sí son autoritativas</p><p className="text-xs text-muted-foreground">El backend vuelve a calcular precios, mínimos, envío y pagos antes de guardar. Se retiró de esta pantalla el JSON técnico que no se aplicaba de forma confiable.</p></div></CardContent></Card>
           </div>
         )}
       </div>

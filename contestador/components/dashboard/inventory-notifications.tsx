@@ -73,9 +73,9 @@ export function InventoryNotifications() {
     <DropdownMenu onOpenChange={(open) => open && void refresh()}>
       <DropdownMenuTrigger asChild>
         <Button variant="ghost" size="icon" className="relative rounded-xl" aria-label="Alertas de inventario">
-          {lowStock.length ? <BellRing className="h-5 w-5 text-amber-600" /> : <Bell className="h-5 w-5" />}
+          {lowStock.length ? <BellRing className="h-5 w-5 text-warning" /> : <Bell className="h-5 w-5" />}
           {lowStock.length ? (
-            <Badge className="absolute -right-1 -top-1 h-5 min-w-5 rounded-full bg-amber-500 px-1 text-[10px] text-white">
+            <Badge className="absolute -right-1 -top-1 h-5 min-w-5 rounded-full bg-warning px-1 text-[10px] text-background">
               {lowStock.length > 9 ? "9+" : lowStock.length}
             </Badge>
           ) : null}
@@ -90,7 +90,7 @@ export function InventoryNotifications() {
         <div className="max-h-72 space-y-1 overflow-y-auto p-1">
           {lowStock.length ? lowStock.map((item) => (
             <Link key={item.id} href="/inventory" className="flex items-start gap-3 rounded-xl p-3 hover:bg-secondary/70">
-              <span className="mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-amber-50 text-amber-700">
+              <span className="mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-warning/10 text-warning">
                 <PackageSearch className="h-4 w-4" />
               </span>
               <span className="min-w-0">
@@ -102,7 +102,7 @@ export function InventoryNotifications() {
             </Link>
           )) : (
             <div className="px-3 py-7 text-center">
-              <CheckCircle2 className="mx-auto mb-2 h-8 w-8 text-emerald-600" />
+              <CheckCircle2 className="mx-auto mb-2 h-8 w-8 text-success" />
               <p className="text-sm font-medium">Todo en orden</p>
               <p className="mt-1 text-xs text-muted-foreground">No hay artículos debajo de su mínimo.</p>
             </div>

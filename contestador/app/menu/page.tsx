@@ -202,8 +202,8 @@ export default function MenuPage() {
         </div>
 
         {errorMessage ? (
-          <Card className="border-red-200 bg-red-50">
-            <CardContent className="py-4 text-sm text-red-700">{errorMessage}</CardContent>
+          <Card className="border-destructive/25 bg-destructive/10">
+            <CardContent className="py-4 text-sm text-destructive">{errorMessage}</CardContent>
           </Card>
         ) : null}
 
@@ -274,7 +274,7 @@ export default function MenuPage() {
                 }`}
               >
                 <div
-                  className="h-28 bg-gradient-to-br from-slate-100 to-slate-200"
+                  className="h-28 bg-gradient-to-br from-muted to-muted"
                   style={product.imageUrl ? {
                     backgroundImage: `linear-gradient(to top,rgba(15,23,42,.35),transparent),url(${product.imageUrl})`,
                     backgroundPosition: "center",
@@ -296,7 +296,7 @@ export default function MenuPage() {
                             Oculto
                           </Badge>
                         ) : (
-                          <Badge className="border-emerald-200 bg-emerald-50 text-xs text-emerald-700">
+                          <Badge className="border-success/25 bg-success/10 text-xs text-success">
                             Disponible
                           </Badge>
                         )}
@@ -311,7 +311,7 @@ export default function MenuPage() {
                           </Badge>
                         ) : null}
                         {product.ingredients?.length ? (
-                          <Badge className="border-emerald-200 bg-emerald-50 text-xs text-emerald-700">
+                          <Badge className="border-success/25 bg-success/10 text-xs text-success">
                             {product.ingredients.length} en receta
                           </Badge>
                         ) : null}

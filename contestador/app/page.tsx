@@ -190,8 +190,8 @@ export default function DashboardPage() {
         </div>
 
         {errorMessage ? (
-          <Card className="border-red-200 bg-red-50">
-            <CardContent className="py-4 text-sm text-red-700">{errorMessage}</CardContent>
+          <Card className="border-destructive/25 bg-destructive/10">
+            <CardContent className="py-4 text-sm text-destructive">{errorMessage}</CardContent>
           </Card>
         ) : null}
 
@@ -202,25 +202,25 @@ export default function DashboardPage() {
             value={isLoading ? "..." : stats.newOrders}
             icon={Package}
             helperText="Pendientes por confirmar"
-            iconClassName="bg-blue-50"
+            iconClassName="bg-info/10"
           />
           <StatCard
             title="En preparación"
             value={isLoading ? "..." : stats.inPreparation}
             icon={ChefHat}
-            iconClassName="bg-amber-50"
+            iconClassName="bg-warning/10"
           />
           <StatCard
             title="Listos para recoger"
             value={isLoading ? "..." : stats.readyForPickup}
             icon={Clock}
-            iconClassName="bg-emerald-50"
+            iconClassName="bg-success/10"
           />
           <StatCard
             title="En camino"
             value={isLoading ? "..." : stats.outForDelivery}
             icon={Truck}
-            iconClassName="bg-violet-50"
+            iconClassName="bg-highlight/10"
           />
         </div>
 
@@ -230,40 +230,40 @@ export default function DashboardPage() {
             value={isLoading ? "..." : stats.deliveredToday}
             icon={CheckCircle}
             helperText="Con estatus final de hoy"
-            iconClassName="bg-green-50"
+            iconClassName="bg-success/10"
           />
           <StatCard
             title="Cancelados hoy"
             value={isLoading ? "..." : stats.cancelledToday}
             icon={XCircle}
-            iconClassName="bg-red-50"
+            iconClassName="bg-destructive/10"
           />
           <StatCard
             title="Llamadas convertidas"
             value={isLoading ? "..." : stats.callsConverted}
             icon={PhoneCall}
             helperText="Llamadas que terminaron en pedido"
-            iconClassName="bg-accent/10"
+            iconClassName="bg-brand/10 text-brand"
           />
           <StatCard
             title="Llamadas fallidas"
             value={isLoading ? "..." : stats.failedCalls}
             icon={PhoneMissed}
-            iconClassName="bg-slate-100"
+            iconClassName="bg-muted"
           />
         </div>
 
         {activeCarts.length ? (
-          <Card className="border-blue-200 bg-blue-50/40 shadow-sm">
+          <Card className="border-info/25 bg-info/5 shadow-sm">
             <CardHeader className="flex flex-row items-center justify-between gap-4 pb-2">
               <CardTitle className="flex min-w-0 items-center gap-2 text-base font-medium">
                 <span className="relative flex h-3 w-3 shrink-0">
-                  <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-blue-400 opacity-75" />
-                  <span className="relative inline-flex h-3 w-3 rounded-full bg-blue-600" />
+                  <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-info opacity-75" />
+                  <span className="relative inline-flex h-3 w-3 rounded-full bg-info" />
                 </span>
                 Carritos en llamadas activas
               </CardTitle>
-              <span className="shrink-0 text-xs font-medium text-blue-700">Actualiza cada 3 s</span>
+              <span className="shrink-0 text-xs font-medium text-info">Actualiza cada 3 s</span>
             </CardHeader>
             <CardContent className="grid gap-3 lg:grid-cols-2">
               {activeCarts.map((call) => {
@@ -271,11 +271,11 @@ export default function DashboardPage() {
                 const estimatedTotal = call.draftCart?.quote?.total
                   ?? items.reduce((total, item) => total + item.lineTotal, 0)
                 return (
-                  <div key={call.id} className="min-w-0 rounded-xl border border-blue-200 bg-background p-4">
+                  <div key={call.id} className="min-w-0 rounded-xl border border-info/25 bg-background p-4">
                     <div className="flex items-start justify-between gap-3">
                       <div className="flex min-w-0 items-center gap-3">
-                        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-blue-100">
-                          <ShoppingCart className="h-4 w-4 text-blue-700" />
+                        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-info/10">
+                          <ShoppingCart className="h-4 w-4 text-info" />
                         </div>
                         <div className="min-w-0">
                           <p className="truncate text-sm font-semibold">{call.phoneNumber}</p>
@@ -284,11 +284,11 @@ export default function DashboardPage() {
                           </p>
                         </div>
                       </div>
-                      <span className="shrink-0 rounded-full bg-blue-100 px-2 py-1 text-[11px] font-medium text-blue-700">
+                      <span className="shrink-0 rounded-full bg-info/10 px-2 py-1 text-[11px] font-medium text-info">
                         {call.sessionState === "transferring" ? "Transfiriendo" : "En llamada"}
                       </span>
                     </div>
-                    <div className="mt-3 space-y-1 border-t border-blue-100 pt-3">
+                    <div className="mt-3 space-y-1 border-t border-info/25 pt-3">
                       {items.map((item) => (
                         <p key={item.lineId} className="truncate text-xs text-muted-foreground">
                           {item.quantity}× {item.name}
@@ -314,30 +314,30 @@ export default function DashboardPage() {
               <div className="h-[280px]">
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={chartOrdersByDay} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" vertical={false} />
+                    <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
                     <XAxis 
                       dataKey="day" 
                       axisLine={false} 
                       tickLine={false} 
-                      tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 12 }}
+                      tick={{ fill: "var(--muted-foreground)", fontSize: 12 }}
                     />
                     <YAxis 
                       axisLine={false} 
                       tickLine={false} 
-                      tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 12 }}
+                      tick={{ fill: "var(--muted-foreground)", fontSize: 12 }}
                     />
                     <Tooltip
                       contentStyle={{
-                        backgroundColor: "hsl(var(--card))",
-                        border: "1px solid hsl(var(--border))",
+                        backgroundColor: "var(--card)",
+                        border: "1px solid var(--border)",
                         borderRadius: "12px",
                         boxShadow: "0 4px 6px -1px rgb(0 0 0 / 0.1)",
                       }}
-                      labelStyle={{ color: "hsl(var(--foreground))", fontWeight: 500 }}
+                      labelStyle={{ color: "var(--foreground)", fontWeight: 500 }}
                     />
                     <Bar 
                       dataKey="orders" 
-                      fill="hsl(var(--primary))" 
+                      fill="var(--brand)" 
                       radius={[6, 6, 0, 0]}
                       maxBarSize={40}
                     />
@@ -356,33 +356,33 @@ export default function DashboardPage() {
               <div className="h-[280px]">
                 <ResponsiveContainer width="100%" height="100%">
                   <AreaChart data={chartPeakHours} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" vertical={false} />
+                    <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
                     <XAxis 
                       dataKey="hour" 
                       axisLine={false} 
                       tickLine={false} 
-                      tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 11 }}
+                      tick={{ fill: "var(--muted-foreground)", fontSize: 11 }}
                       interval={1}
                     />
                     <YAxis 
                       axisLine={false} 
                       tickLine={false} 
-                      tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 12 }}
+                      tick={{ fill: "var(--muted-foreground)", fontSize: 12 }}
                     />
                     <Tooltip
                       contentStyle={{
-                        backgroundColor: "hsl(var(--card))",
-                        border: "1px solid hsl(var(--border))",
+                        backgroundColor: "var(--card)",
+                        border: "1px solid var(--border)",
                         borderRadius: "12px",
                         boxShadow: "0 4px 6px -1px rgb(0 0 0 / 0.1)",
                       }}
-                      labelStyle={{ color: "hsl(var(--foreground))", fontWeight: 500 }}
+                      labelStyle={{ color: "var(--foreground)", fontWeight: 500 }}
                     />
                     <Area
                       type="monotone"
                       dataKey="calls"
-                      stroke="hsl(var(--accent))"
-                      fill="hsl(var(--accent))"
+                      stroke="var(--brand)"
+                      fill="var(--brand)"
                       fillOpacity={0.15}
                       strokeWidth={2}
                     />
@@ -493,10 +493,10 @@ export default function DashboardPage() {
                     className="flex items-center gap-4 rounded-xl border border-border bg-card p-3 hover:bg-secondary/50 transition-colors"
                   >
                     <div className={`flex h-10 w-10 items-center justify-center rounded-xl ${
-                      call.resultedInOrder ? "bg-green-50" : "bg-secondary"
+                      call.resultedInOrder ? "bg-success/10" : "bg-secondary"
                     }`}>
                       <Phone className={`h-5 w-5 ${
-                        call.resultedInOrder ? "text-green-600" : "text-muted-foreground"
+                        call.resultedInOrder ? "text-success" : "text-muted-foreground"
                       }`} />
                     </div>
                     <div className="flex-1 min-w-0">

@@ -405,14 +405,14 @@ export default function BusinessPage() {
         </div>
 
         {errorMessage ? (
-          <Card className="border-red-200 bg-red-50">
-            <CardContent className="py-4 text-sm text-red-700">{errorMessage}</CardContent>
+          <Card className="border-destructive/25 bg-destructive/10">
+            <CardContent className="py-4 text-sm text-destructive">{errorMessage}</CardContent>
           </Card>
         ) : null}
 
         {successMessage ? (
-          <Card className="border-emerald-200 bg-emerald-50">
-            <CardContent className="py-4 text-sm text-emerald-700">{successMessage}</CardContent>
+          <Card className="border-success/25 bg-success/10">
+            <CardContent className="py-4 text-sm text-success">{successMessage}</CardContent>
           </Card>
         ) : null}
 
@@ -428,8 +428,8 @@ export default function BusinessPage() {
               <Card className="border-border shadow-sm">
                 <CardHeader className="pb-4">
                   <div className="flex items-center gap-3">
-                    <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-50">
-                      <Building2 className="h-5 w-5 text-blue-600" />
+                    <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-info/10">
+                      <Building2 className="h-5 w-5 text-info" />
                     </div>
                     <div>
                       <CardTitle className="text-base">Información general</CardTitle>
@@ -499,8 +499,8 @@ export default function BusinessPage() {
               <Card className="border-border shadow-sm">
                 <CardHeader className="pb-4">
                   <div className="flex items-center gap-3">
-                    <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-50">
-                      <Clock className="h-5 w-5 text-amber-600" />
+                    <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-warning/10">
+                      <Clock className="h-5 w-5 text-warning" />
                     </div>
                     <div>
                       <CardTitle className="text-base">Horarios</CardTitle>
@@ -564,8 +564,8 @@ export default function BusinessPage() {
               <Card className="border-border shadow-sm">
                 <CardHeader className="pb-4">
                   <div className="flex items-center gap-3">
-                    <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-violet-50">
-                      <Truck className="h-5 w-5 text-violet-600" />
+                    <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-highlight/10">
+                      <Truck className="h-5 w-5 text-highlight" />
                     </div>
                     <div>
                       <CardTitle className="text-base">Entrega</CardTitle>
@@ -710,8 +710,8 @@ export default function BusinessPage() {
               <Card className="border-border shadow-sm">
                 <CardHeader className="pb-4">
                   <div className="flex items-center gap-3">
-                    <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-cyan-50">
-                      <MessageCircle className="h-5 w-5 text-cyan-700" />
+                    <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-info/10">
+                      <MessageCircle className="h-5 w-5 text-info" />
                     </div>
                     <div>
                       <CardTitle className="text-base">Reconocimiento de voz y domicilios</CardTitle>
@@ -790,7 +790,7 @@ export default function BusinessPage() {
                 </CardContent>
               </Card>
 
-              <Card className="border-emerald-200 bg-emerald-50/40 shadow-sm">
+              <Card className="border-success/25 bg-success/5 shadow-sm">
                 <CardHeader className="pb-3">
                   <CardTitle className="text-base">Promociones y descuentos</CardTitle>
                   <CardDescription>Configura 2x1, porcentajes y segunda unidad al 50% desde su módulo dedicado.</CardDescription>
@@ -806,8 +806,8 @@ export default function BusinessPage() {
             <div className="space-y-4">
               <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <div className="flex items-center gap-3">
-                  <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-cyan-50">
-                    <MessageCircle className="h-5 w-5 text-cyan-600" />
+                  <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-info/10">
+                    <MessageCircle className="h-5 w-5 text-info" />
                   </div>
                   <div>
                     <h2 className="text-lg font-semibold">Preguntas frecuentes</h2>
@@ -892,8 +892,8 @@ export default function BusinessPage() {
             <Card className="border-border shadow-sm">
               <CardHeader className="pb-4">
                 <div className="flex items-center gap-3">
-                  <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-slate-100">
-                    <FileText className="h-5 w-5 text-slate-600" />
+                  <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-muted">
+                    <FileText className="h-5 w-5 text-muted-foreground" />
                   </div>
                   <div>
                     <CardTitle className="text-base">Políticas</CardTitle>

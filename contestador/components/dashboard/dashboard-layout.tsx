@@ -28,7 +28,7 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
   }
 
   return (
-    <div className="min-h-screen bg-[radial-gradient(circle_at_top_right,rgba(13,148,136,0.08),transparent_28rem),linear-gradient(to_bottom,#f8fafc,#f1f5f9)] dark:bg-background">
+    <div className="min-h-screen bg-background">
       <Sidebar />
       <div className="min-w-0 lg:pl-64">
         <Topbar />

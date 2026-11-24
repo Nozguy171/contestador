@@ -4,6 +4,7 @@ import Link from "next/link"
 import { usePathname } from "next/navigation"
 import { cn } from "@/lib/utils"
 import {
+  Gauge,
   LayoutDashboard,
   Phone,
   UtensilsCrossed,
@@ -34,6 +35,7 @@ const navigation = [
   { name: "Historial de clientes", href: "/customers", icon: Users },
   { name: "Asistente de llamadas", href: "/bot", icon: Bot },
   { name: "Registro de llamadas", href: "/logs", icon: FileText },
+  { name: "Consumo", href: "/usage", icon: Gauge },
 ]
 
 export function MobileSidebar() {
@@ -43,8 +45,8 @@ export function MobileSidebar() {
     <div className="flex h-full flex-col bg-sidebar">
       <div className="flex h-16 items-center border-b border-sidebar-border px-4">
         <Link href="/" className="flex items-center gap-2">
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-primary">
-            <Phone className="h-5 w-5 text-primary-foreground" />
+          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-brand shadow-sm">
+            <Phone className="h-5 w-5 text-brand-foreground" />
           </div>
           <div className="flex flex-col">
             <span className="text-sm font-semibold text-sidebar-foreground">VoiceOrder</span>
@@ -65,7 +67,7 @@ export function MobileSidebar() {
                 className={cn(
                   "flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-all duration-200",
                   isActive
-                    ? "bg-sidebar-accent text-sidebar-primary"
+                    ? "bg-sidebar-accent text-sidebar-foreground"
                     : "text-muted-foreground hover:bg-sidebar-accent/50 hover:text-sidebar-foreground"
                 )}
               >

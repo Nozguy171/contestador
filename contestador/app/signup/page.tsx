@@ -231,13 +231,13 @@ export default function SignupPage() {
                   </label>
 
                   {errorMessage ? (
-                    <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+                    <div className="rounded-xl border border-destructive/25 bg-destructive/10 px-4 py-3 text-sm text-destructive">
                       {errorMessage}
                     </div>
                   ) : null}
 
                   {successMessage ? (
-                    <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">
+                    <div className="rounded-xl border border-success/25 bg-success/10 px-4 py-3 text-sm text-success">
                       {successMessage}
                     </div>
                   ) : null}
@@ -272,7 +272,7 @@ export default function SignupPage() {
         </section>
 
         <section className="relative hidden overflow-hidden border-l border-border bg-secondary/40 lg:flex">
-          <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(16,185,129,0.10),transparent_35%),radial-gradient(circle_at_bottom_left,rgba(59,130,246,0.10),transparent_35%)]" />
+          <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_left,color-mix(in_oklch,var(--brand)_14%,transparent),transparent_45%)]" />
           <div className="relative flex w-full flex-col justify-between p-10 xl:p-14">
             <div className="flex items-center gap-3">
               <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-primary text-primary-foreground shadow-sm">

@@ -138,13 +138,13 @@ export default function BotConfigPage() {
           </Button>
         </div>
 
-        {errorMessage ? <Card className="border-red-200 bg-red-50"><CardContent className="py-4 text-sm text-red-700">{errorMessage}</CardContent></Card> : null}
-        {successMessage ? <Card className="border-emerald-200 bg-emerald-50"><CardContent className="flex items-center gap-2 py-4 text-sm text-emerald-700"><CheckCircle2 className="h-4 w-4" />{successMessage}</CardContent></Card> : null}
+        {errorMessage ? <Card className="border-destructive/25 bg-destructive/10"><CardContent className="py-4 text-sm text-destructive">{errorMessage}</CardContent></Card> : null}
+        {successMessage ? <Card className="border-success/25 bg-success/10"><CardContent className="flex items-center gap-2 py-4 text-sm text-success"><CheckCircle2 className="h-4 w-4" />{successMessage}</CardContent></Card> : null}
 
-        <Card className={voiceEnabled ? "border-emerald-200" : "border-border"}>
+        <Card className={voiceEnabled ? "border-success/25" : "border-border"}>
           <CardContent className="flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex items-start gap-3">
-              <div className="rounded-xl bg-violet-50 p-2.5"><Bot className="h-5 w-5 text-violet-600" /></div>
+              <div className="rounded-xl bg-highlight/10 p-2.5"><Bot className="h-5 w-5 text-highlight" /></div>
               <div><p className="font-semibold">Módulo de llamadas con IA</p><p className="text-sm text-muted-foreground">Al apagarlo, Twilio rechazará llamadas; POS, cocina e inventario seguirán funcionando.</p></div>
             </div>
             <div className="flex shrink-0 items-center gap-3"><Badge variant={voiceEnabled ? "default" : "secondary"}>{voiceEnabled ? "Activo" : "Desactivado"}</Badge><Switch aria-label="Activar asistente de llamadas" checked={voiceEnabled} onCheckedChange={setVoiceEnabled} /></div>
@@ -152,7 +152,7 @@ export default function BotConfigPage() {
         </Card>
 
         {runtime ? (
-          <Card className={runtime.ready ? "border-emerald-200 bg-emerald-50/50" : "border-amber-200 bg-amber-50/50"}>
+          <Card className={runtime.ready ? "border-success/25 bg-success/5" : "border-warning/25 bg-warning/5"}>
             <CardContent className="flex flex-col gap-3 py-4 sm:flex-row sm:items-center sm:justify-between">
               <div><p className="text-sm font-semibold">{!voiceEnabled ? "Módulo desactivado" : runtime.ready ? "Telefonía lista" : "Configuración incompleta"}</p><p className="break-all text-xs text-muted-foreground">{runtime.twilio.inbound_url ?? "Falta configurar el dominio público."}</p></div>
               <p className="text-xs text-muted-foreground">Twilio Media Streams ↔ {runtime.gemini.model}</p>
@@ -171,12 +171,12 @@ export default function BotConfigPage() {
             </Card>
 
             <Card>
-              <CardHeader><CardTitle className="flex items-center gap-2 text-base"><MessageSquare className="h-5 w-5 text-blue-600" />Saludo</CardTitle><CardDescription>Si lo dejas vacío, se usa un saludo automático con el nombre del negocio.</CardDescription></CardHeader>
+              <CardHeader><CardTitle className="flex items-center gap-2 text-base"><MessageSquare className="h-5 w-5 text-info" />Saludo</CardTitle><CardDescription>Si lo dejas vacío, se usa un saludo automático con el nombre del negocio.</CardDescription></CardHeader>
               <CardContent><Textarea value={config.welcomeMessage} onChange={(event) => setConfig({ ...config, welcomeMessage: event.target.value })} placeholder="Gracias por llamar..." className="min-h-32 rounded-xl" /></CardContent>
             </Card>
 
             <Card>
-              <CardHeader><CardTitle className="flex items-center gap-2 text-base"><Play className="h-5 w-5 text-violet-600" />Voz del asistente</CardTitle><CardDescription>Elige una voz de Gemini y escúchala antes de guardarla. Esta voz se usará en las llamadas nuevas.</CardDescription></CardHeader>
+              <CardHeader><CardTitle className="flex items-center gap-2 text-base"><Play className="h-5 w-5 text-highlight" />Voz del asistente</CardTitle><CardDescription>Elige una voz de Gemini y escúchala antes de guardarla. Esta voz se usará en las llamadas nuevas.</CardDescription></CardHeader>
               <CardContent className="space-y-3">
                 <div className="flex flex-col gap-3 sm:flex-row">
                   <Select value={voiceName} onValueChange={setVoiceName}>
@@ -192,7 +192,7 @@ export default function BotConfigPage() {
             </Card>
 
             <Card>
-              <CardHeader><CardTitle className="flex items-center gap-2 text-base"><Bot className="h-5 w-5 text-violet-600" />Estilo de conversación</CardTitle><CardDescription>Un solo ajuste fácil de explicar al cliente.</CardDescription></CardHeader>
+              <CardHeader><CardTitle className="flex items-center gap-2 text-base"><Bot className="h-5 w-5 text-highlight" />Estilo de conversación</CardTitle><CardDescription>Un solo ajuste fácil de explicar al cliente.</CardDescription></CardHeader>
               <CardContent className="space-y-4">
                 <div className="space-y-2"><Label>Tono</Label><Select value={config.tone} onValueChange={(value) => setConfig({ ...config, tone: value as BotConfig["tone"] })}><SelectTrigger className="rounded-xl"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="formal">Formal</SelectItem><SelectItem value="friendly">Amigable</SelectItem><SelectItem value="casual">Casual</SelectItem></SelectContent></Select></div>
                 <p className="rounded-xl bg-secondary/50 p-4 text-sm">{config.tone === "formal" ? "Buenas tardes. ¿En qué puedo ayudarle con su pedido?" : config.tone === "casual" ? "¡Qué onda! ¿Qué vas a pedir hoy?" : "Hola, gracias por llamar. ¿Qué te ayudo a pedir hoy?"}</p>
@@ -207,7 +207,7 @@ export default function BotConfigPage() {
               </CardContent>
             </Card>
 
-            <Card className="border-blue-200 bg-blue-50/50 lg:col-span-2"><CardContent className="flex items-start gap-3 py-4"><ShieldCheck className="mt-0.5 h-5 w-5 text-blue-600" /><div><p className="text-sm font-semibold">Reglas seguras automáticas</p><p className="text-xs text-muted-foreground">La confirmación del pedido, validación de precios, productos agotados, métodos de pago e idempotencia ya no se presentan como opciones: el backend siempre las aplica.</p></div></CardContent></Card>
+            <Card className="border-info/25 bg-info/5 lg:col-span-2"><CardContent className="flex items-start gap-3 py-4"><ShieldCheck className="mt-0.5 h-5 w-5 text-info" /><div><p className="text-sm font-semibold">Reglas seguras automáticas</p><p className="text-xs text-muted-foreground">La confirmación del pedido, validación de precios, productos agotados, métodos de pago e idempotencia ya no se presentan como opciones: el backend siempre las aplica.</p></div></CardContent></Card>
           </div>
         ) : null}
       </div>

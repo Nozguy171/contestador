@@ -252,20 +252,20 @@ export default function InventoryPage() {
   return (
     <DashboardLayout>
       <div className="space-y-6">
-        <section className="overflow-hidden rounded-3xl border border-emerald-100 bg-gradient-to-br from-emerald-950 via-teal-900 to-slate-900 p-5 text-white shadow-xl shadow-emerald-950/10 sm:p-7">
+        <section className="overflow-hidden rounded-3xl border border-border bg-card p-5 shadow-sm sm:p-7">
           <div className="flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
             <div>
-              <Badge className="mb-3 border-white/20 bg-white/10 text-white">Control operativo</Badge>
+              <Badge variant="secondary" className="mb-3">Control operativo</Badge>
               <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">Inventario y materias primas</h1>
-              <p className="mt-2 max-w-2xl text-sm leading-6 text-emerald-50/75">
+              <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">
                 Organiza insumos, controla existencias y conecta recetas para descontar automáticamente al confirmar pedidos.
               </p>
             </div>
             <div className="flex flex-col gap-2 sm:flex-row">
-              <Button variant="outline" className="rounded-xl border-white/20 bg-white/10 text-white hover:bg-white/20 hover:text-white" onClick={() => setGroupOpen(true)}>
+              <Button variant="outline" className="rounded-xl" onClick={() => setGroupOpen(true)}>
                 <Layers3 className="h-4 w-4" />Nuevo grupo
               </Button>
-              <Button className="rounded-xl bg-white text-emerald-950 hover:bg-emerald-50" onClick={openCreate}>
+              <Button className="rounded-xl" onClick={openCreate}>
                 <Plus className="h-4 w-4" />Agregar artículo
               </Button>
             </div>
@@ -273,7 +273,7 @@ export default function InventoryPage() {
         </section>
 
         {errorMessage ? (
-          <Alert variant="destructive" className="rounded-2xl border-red-200 bg-red-50">
+          <Alert variant="destructive" className="rounded-2xl border-destructive/25 bg-destructive/10">
             <AlertCircle />
             <AlertTitle>No pudimos cargar el inventario</AlertTitle>
             <AlertDescription className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -285,10 +285,10 @@ export default function InventoryPage() {
 
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
           {[
-            { label: "Artículos activos", value: activeItems.length.toString(), icon: Boxes, color: "text-blue-600", background: "bg-blue-50" },
-            { label: "Stock bajo", value: lowStock.length.toString(), icon: TriangleAlert, color: "text-amber-700", background: "bg-amber-50" },
-            { label: "Grupos", value: categories.length.toString(), icon: Layers3, color: "text-violet-600", background: "bg-violet-50" },
-            { label: "Valor estimado", value: `$${inventoryValue.toLocaleString("es-MX", { maximumFractionDigits: 2 })}`, icon: CircleDollarSign, color: "text-emerald-700", background: "bg-emerald-50" },
+            { label: "Artículos activos", value: activeItems.length.toString(), icon: Boxes, color: "text-info", background: "bg-info/10" },
+            { label: "Stock bajo", value: lowStock.length.toString(), icon: TriangleAlert, color: "text-warning", background: "bg-warning/10" },
+            { label: "Grupos", value: categories.length.toString(), icon: Layers3, color: "text-highlight", background: "bg-highlight/10" },
+            { label: "Valor estimado", value: `$${inventoryValue.toLocaleString("es-MX", { maximumFractionDigits: 2 })}`, icon: CircleDollarSign, color: "text-success", background: "bg-success/10" },
           ].map((stat) => (
             <Card key={stat.label} className="gap-0 py-0">
               <CardContent className="flex items-center gap-3 p-4 sm:p-5">
@@ -329,10 +329,10 @@ export default function InventoryPage() {
               <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
                 {filtered.map((item) => (
                   <Card key={item.id} className={`group gap-0 overflow-hidden py-0 transition hover:-translate-y-0.5 hover:shadow-lg ${!item.isActive ? "opacity-60" : ""}`}>
-                    <div className="flex h-28 items-end bg-gradient-to-br from-slate-100 to-slate-200 p-4" style={item.imageUrl ? { backgroundImage: `linear-gradient(to top,rgba(15,23,42,.72),rgba(15,23,42,.05)),url(${item.imageUrl})`, backgroundSize: "cover", backgroundPosition: "center" } : undefined}>
+                    <div className="flex h-28 items-end bg-gradient-to-br from-muted to-muted p-4" style={item.imageUrl ? { backgroundImage: `linear-gradient(to top,rgba(15,23,42,.72),rgba(15,23,42,.05)),url(${item.imageUrl})`, backgroundSize: "cover", backgroundPosition: "center" } : undefined}>
                       <div className="flex w-full items-end justify-between gap-2">
                         <Badge className="border-0 text-white" style={{ backgroundColor: item.category?.color ?? "#64748b" }}>{item.category?.name ?? "Sin grupo"}</Badge>
-                        {item.isLowStock ? <Badge className="bg-amber-500 text-white"><BellRing className="h-3 w-3" />Stock bajo</Badge> : null}
+                        {item.isLowStock ? <Badge className="bg-warning text-background"><BellRing className="h-3 w-3" />Stock bajo</Badge> : null}
                       </div>
                     </div>
                     <CardContent className="space-y-4 p-5">
@@ -340,7 +340,7 @@ export default function InventoryPage() {
                         <div className="min-w-0"><h2 className="truncate font-semibold">{item.name}</h2><p className="mt-1 text-xs text-muted-foreground">Costo: ${item.costPerUnit.toLocaleString("es-MX")} por {item.unit}</p></div>
                         <Button variant="ghost" size="icon" className="rounded-xl" onClick={() => openEdit(item)}><Pencil className="h-4 w-4" /><span className="sr-only">Editar {item.name}</span></Button>
                       </div>
-                      <div className={`rounded-2xl p-4 ${item.isLowStock ? "bg-amber-50" : "bg-secondary/50"}`}>
+                      <div className={`rounded-2xl p-4 ${item.isLowStock ? "bg-warning/10" : "bg-secondary/50"}`}>
                         <p className="text-2xl font-semibold">{item.quantity.toLocaleString("es-MX")} <span className="text-sm font-normal text-muted-foreground">{item.unit}</span></p>
                         <p className="mt-1 text-xs text-muted-foreground">Aviso en {item.minimumQuantity.toLocaleString("es-MX")} {item.unit}</p>
                       </div>
@@ -365,11 +365,11 @@ export default function InventoryPage() {
               <div className="divide-y">
                 {filteredMovements.map((movement) => (
                   <div key={movement.id} className="flex flex-col gap-3 p-4 transition hover:bg-secondary/30 sm:flex-row sm:items-center sm:p-5">
-                    <span className={`grid h-10 w-10 shrink-0 place-items-center rounded-xl ${movement.quantityDelta >= 0 ? "bg-emerald-50 text-emerald-700" : "bg-rose-50 text-rose-700"}`}>
+                    <span className={`grid h-10 w-10 shrink-0 place-items-center rounded-xl ${movement.quantityDelta >= 0 ? "bg-success/10 text-success" : "bg-destructive/10 text-destructive"}`}>
                       {movement.quantityDelta >= 0 ? <ArrowUpRight className="h-5 w-5" /> : <ArrowDownRight className="h-5 w-5" />}
                     </span>
                     <div className="min-w-0 flex-1"><div className="flex flex-wrap items-center gap-2"><p className="font-medium">{movement.itemName}</p><Badge variant="secondary">{movementLabels[movement.movementType]}</Badge>{movement.orderFolio ? <Badge variant="outline">{movement.orderFolio}</Badge> : null}</div><p className="mt-1 text-xs text-muted-foreground">{movement.reason || "Sin nota"} · {movement.changedByLabel || "Sistema"}</p></div>
-                    <div className="sm:text-right"><p className={`font-semibold ${movement.quantityDelta >= 0 ? "text-emerald-700" : "text-rose-700"}`}>{movement.quantityDelta > 0 ? "+" : ""}{movement.quantityDelta.toLocaleString("es-MX")} {movement.unit}</p><p className="mt-1 flex items-center text-xs text-muted-foreground sm:justify-end"><Clock3 className="mr-1 h-3 w-3" />{new Date(movement.createdAt).toLocaleString("es-MX", { dateStyle: "medium", timeStyle: "short" })}</p></div>
+                    <div className="sm:text-right"><p className={`font-semibold ${movement.quantityDelta >= 0 ? "text-success" : "text-destructive"}`}>{movement.quantityDelta > 0 ? "+" : ""}{movement.quantityDelta.toLocaleString("es-MX")} {movement.unit}</p><p className="mt-1 flex items-center text-xs text-muted-foreground sm:justify-end"><Clock3 className="mr-1 h-3 w-3" />{new Date(movement.createdAt).toLocaleString("es-MX", { dateStyle: "medium", timeStyle: "short" })}</p></div>
                   </div>
                 ))}
                 {!filteredMovements.length ? <div className="py-14 text-center text-sm text-muted-foreground">No hay movimientos para mostrar.</div> : null}
@@ -403,7 +403,7 @@ export default function InventoryPage() {
               <div className="space-y-2"><Label htmlFor="inventory-quantity">Existencia {editing ? "actual" : "inicial"}</Label><Input id="inventory-quantity" type="number" min="0" step="0.001" disabled={Boolean(editing)} value={form.quantity} onChange={(event) => setForm({ ...form, quantity: Number(event.target.value) || 0 })} />{editing ? <p className="text-xs text-muted-foreground">Usa “Movimiento” para conservar el historial.</p> : null}</div>
               <div className="space-y-2"><Label htmlFor="inventory-minimum">Avisar cuando queden</Label><Input id="inventory-minimum" type="number" min="0" step="0.001" value={form.minimumQuantity} onChange={(event) => setForm({ ...form, minimumQuantity: Number(event.target.value) || 0 })} /></div>
             </div>
-            <div className="flex items-start justify-between gap-4 rounded-2xl border bg-amber-50/60 p-4"><div><p className="text-sm font-medium">Alerta de stock bajo</p><p className="mt-1 text-xs leading-5 text-muted-foreground">Aparecerá en la campana del panel y, con permiso, como aviso del navegador.</p></div><Switch checked={form.lowStockAlertEnabled} onCheckedChange={(checked) => setForm({ ...form, lowStockAlertEnabled: checked })} /></div>
+            <div className="flex items-start justify-between gap-4 rounded-2xl border bg-warning/5 p-4"><div><p className="text-sm font-medium">Alerta de stock bajo</p><p className="mt-1 text-xs leading-5 text-muted-foreground">Aparecerá en la campana del panel y, con permiso, como aviso del navegador.</p></div><Switch checked={form.lowStockAlertEnabled} onCheckedChange={(checked) => setForm({ ...form, lowStockAlertEnabled: checked })} /></div>
             <DialogFooter><Button type="button" variant="outline" onClick={() => setFormOpen(false)}>Cancelar</Button><Button type="submit" disabled={isSaving || isUploading}>{isSaving ? "Guardando..." : "Guardar artículo"}</Button></DialogFooter>
           </form>
         </DialogContent>
@@ -414,7 +414,7 @@ export default function InventoryPage() {
       </Dialog>
 
       <Dialog open={Boolean(adjusting)} onOpenChange={(open) => !open && setAdjusting(null)}>
-        <DialogContent className="w-[calc(100vw-2rem)] rounded-2xl sm:max-w-md"><DialogHeader><DialogTitle>Movimiento de {adjusting?.name}</DialogTitle><DialogDescription>Registra entradas, mermas o correcciones; quedarán visibles en el historial.</DialogDescription></DialogHeader><form className="space-y-4" onSubmit={applyAdjustment}><div className="space-y-2"><Label>Tipo</Label><Select value={adjustment.movementType} onValueChange={(value) => setAdjustment({ ...adjustment, movementType: value as typeof adjustment.movementType })}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="purchase">Entrada o compra</SelectItem><SelectItem value="waste">Merma o consumo manual</SelectItem><SelectItem value="correction">Corrección (+ o -)</SelectItem></SelectContent></Select></div><div className="space-y-2"><Label htmlFor="inventory-adjustment">Cantidad ({adjusting?.unit})</Label><Input id="inventory-adjustment" type="number" min={adjustment.movementType === "correction" ? undefined : "0"} step="0.001" value={adjustment.amount} onChange={(event) => setAdjustment({ ...adjustment, amount: Number(event.target.value) || 0 })} /></div><div className="space-y-2"><Label htmlFor="movement-reason">Motivo o referencia</Label><Textarea id="movement-reason" value={adjustment.reason} onChange={(event) => setAdjustment({ ...adjustment, reason: event.target.value })} placeholder="Ej. Compra semanal, caducidad, conteo físico..." /></div><div className={`rounded-xl p-3 text-sm ${((adjusting?.quantity ?? 0) + adjustmentDelta()) < 0 ? "bg-red-50 text-red-700" : "bg-secondary/50"}`}>Resultado: {((adjusting?.quantity ?? 0) + adjustmentDelta()).toLocaleString("es-MX")} {adjusting?.unit}</div><DialogFooter><Button type="button" variant="outline" onClick={() => setAdjusting(null)}>Cancelar</Button><Button type="submit" disabled={isSaving || !adjustment.amount || ((adjusting?.quantity ?? 0) + adjustmentDelta()) < 0}>Registrar</Button></DialogFooter></form></DialogContent>
+        <DialogContent className="w-[calc(100vw-2rem)] rounded-2xl sm:max-w-md"><DialogHeader><DialogTitle>Movimiento de {adjusting?.name}</DialogTitle><DialogDescription>Registra entradas, mermas o correcciones; quedarán visibles en el historial.</DialogDescription></DialogHeader><form className="space-y-4" onSubmit={applyAdjustment}><div className="space-y-2"><Label>Tipo</Label><Select value={adjustment.movementType} onValueChange={(value) => setAdjustment({ ...adjustment, movementType: value as typeof adjustment.movementType })}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="purchase">Entrada o compra</SelectItem><SelectItem value="waste">Merma o consumo manual</SelectItem><SelectItem value="correction">Corrección (+ o -)</SelectItem></SelectContent></Select></div><div className="space-y-2"><Label htmlFor="inventory-adjustment">Cantidad ({adjusting?.unit})</Label><Input id="inventory-adjustment" type="number" min={adjustment.movementType === "correction" ? undefined : "0"} step="0.001" value={adjustment.amount} onChange={(event) => setAdjustment({ ...adjustment, amount: Number(event.target.value) || 0 })} /></div><div className="space-y-2"><Label htmlFor="movement-reason">Motivo o referencia</Label><Textarea id="movement-reason" value={adjustment.reason} onChange={(event) => setAdjustment({ ...adjustment, reason: event.target.value })} placeholder="Ej. Compra semanal, caducidad, conteo físico..." /></div><div className={`rounded-xl p-3 text-sm ${((adjusting?.quantity ?? 0) + adjustmentDelta()) < 0 ? "bg-destructive/10 text-destructive" : "bg-secondary/50"}`}>Resultado: {((adjusting?.quantity ?? 0) + adjustmentDelta()).toLocaleString("es-MX")} {adjusting?.unit}</div><DialogFooter><Button type="button" variant="outline" onClick={() => setAdjusting(null)}>Cancelar</Button><Button type="submit" disabled={isSaving || !adjustment.amount || ((adjusting?.quantity ?? 0) + adjustmentDelta()) < 0}>Registrar</Button></DialogFooter></form></DialogContent>
       </Dialog>
     </DashboardLayout>
   )

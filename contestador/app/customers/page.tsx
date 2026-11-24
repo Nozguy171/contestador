@@ -102,8 +102,8 @@ export default function CustomersPage() {
           <Card className="gap-0 border-border py-0 shadow-sm">
             <CardContent className="p-5">
               <div className="flex items-center gap-4">
-                <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-blue-50">
-                  <User className="h-6 w-6 text-blue-600" />
+                <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-info/10">
+                  <User className="h-6 w-6 text-info" />
                 </div>
                 <div>
                   <p className="text-sm text-muted-foreground">Clientes únicos</p>
@@ -116,8 +116,8 @@ export default function CustomersPage() {
           <Card className="gap-0 border-border py-0 shadow-sm">
             <CardContent className="p-5">
               <div className="flex items-center gap-4">
-                <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-emerald-50">
-                  <DollarSign className="h-6 w-6 text-emerald-600" />
+                <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-success/10">
+                  <DollarSign className="h-6 w-6 text-success" />
                 </div>
                 <div>
                   <p className="text-sm text-muted-foreground">Ingresos acumulados</p>
@@ -130,8 +130,8 @@ export default function CustomersPage() {
           <Card className="gap-0 border-border py-0 shadow-sm">
             <CardContent className="p-5">
               <div className="flex items-center gap-4">
-                <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-amber-50">
-                  <TrendingUp className="h-6 w-6 text-amber-600" />
+                <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-warning/10">
+                  <TrendingUp className="h-6 w-6 text-warning" />
                 </div>
                 <div>
                   <p className="text-sm text-muted-foreground">Ticket promedio</p>
@@ -143,8 +143,8 @@ export default function CustomersPage() {
         </div>
 
         {errorMessage ? (
-          <Card className="border-red-200 bg-red-50">
-            <CardContent className="py-4 text-sm text-red-700">{errorMessage}</CardContent>
+          <Card className="border-destructive/25 bg-destructive/10">
+            <CardContent className="py-4 text-sm text-destructive">{errorMessage}</CardContent>
           </Card>
         ) : null}
 

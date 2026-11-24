@@ -222,19 +222,19 @@ export default function PromotionsPage() {
       <div className="space-y-6">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
           <div>
-            <div className="mb-2 flex items-center gap-2 text-sm font-medium text-emerald-700"><Sparkles className="h-4 w-4" />Ventas y fidelización</div>
+            <div className="mb-2 flex items-center gap-2 text-sm font-medium text-success"><Sparkles className="h-4 w-4" />Ventas y fidelización</div>
             <h1 className="text-2xl font-semibold tracking-tight">Promociones</h1>
             <p className="mt-1 max-w-2xl text-sm text-muted-foreground">El descuento se calcula en servidor y el asistente de llamadas sólo anuncia las promociones vigentes.</p>
           </div>
           <Button className="w-full rounded-xl sm:w-auto" onClick={() => openCreate()}><Plus className="mr-2 h-4 w-4" />Nueva promoción</Button>
         </div>
 
-        {errorMessage && !dialogOpen ? <Card className="border-red-200 bg-red-50"><CardContent className="py-4 text-sm text-red-700">{errorMessage}</CardContent></Card> : null}
+        {errorMessage && !dialogOpen ? <Card className="border-destructive/25 bg-destructive/10"><CardContent className="py-4 text-sm text-destructive">{errorMessage}</CardContent></Card> : null}
 
         <div className="grid gap-4 sm:grid-cols-3">
           <Card><CardContent className="pt-6"><p className="text-sm text-muted-foreground">Activas hoy</p><p className="mt-1 text-3xl font-semibold">{activeCount}</p></CardContent></Card>
           <Card><CardContent className="pt-6"><p className="text-sm text-muted-foreground">Configuradas</p><p className="mt-1 text-3xl font-semibold">{promotions.length}</p></CardContent></Card>
-          <Card className="border-emerald-200 bg-emerald-50/50"><CardContent className="pt-6"><p className="text-sm font-medium text-emerald-800">Regla de seguridad</p><p className="mt-1 text-sm text-emerald-700">Si coinciden varias, se aplica sólo la de mayor ahorro.</p></CardContent></Card>
+          <Card className="border-success/25 bg-success/5"><CardContent className="pt-6"><p className="text-sm font-medium text-success">Regla de seguridad</p><p className="mt-1 text-sm text-success">Si coinciden varias, se aplica sólo la de mayor ahorro.</p></CardContent></Card>
         </div>
 
         <Card>
@@ -249,7 +249,7 @@ export default function PromotionsPage() {
         ) : (
           <div className="grid gap-4 lg:grid-cols-2">
             {promotions.map((item) => (
-              <Card key={item.id} className={item.status === "active" ? "border-emerald-200" : ""}>
+              <Card key={item.id} className={item.status === "active" ? "border-success/25" : ""}>
                 <CardHeader className="pb-3">
                   <div className="flex items-start justify-between gap-4">
                     <div className="min-w-0"><div className="flex flex-wrap items-center gap-2"><CardTitle className="text-lg">{item.name}</CardTitle><Badge variant={item.status === "active" ? "default" : "secondary"}>{statusLabels[item.status]}</Badge></div><CardDescription className="mt-2">{item.customer_description}</CardDescription></div>
@@ -270,7 +270,7 @@ export default function PromotionsPage() {
         <DialogContent className="flex max-h-[calc(100dvh-1rem)] w-[calc(100vw-1rem)] flex-col overflow-hidden rounded-2xl sm:max-w-2xl">
           <DialogHeader><DialogTitle>{editing ? "Editar promoción" : "Nueva promoción"}</DialogTitle><DialogDescription>Define la regla que usará el POS y la forma en que la anunciará el bot.</DialogDescription></DialogHeader>
           <div className="min-h-0 flex-1 space-y-5 overflow-y-auto pr-1">
-            {errorMessage ? <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">{errorMessage}</div> : null}
+            {errorMessage ? <div className="rounded-xl border border-destructive/25 bg-destructive/10 p-3 text-sm text-destructive">{errorMessage}</div> : null}
             <div className="grid gap-4 sm:grid-cols-2"><div className="space-y-2"><Label htmlFor="promo-name">Nombre interno</Label><Input id="promo-name" value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} placeholder="Martes de hamburguesas" /></div><div className="space-y-2"><Label>Tipo</Label><Select value={form.promotion_type} onValueChange={(value) => setForm({ ...form, promotion_type: value as PromotionType })}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="percentage">Porcentaje de descuento</SelectItem><SelectItem value="two_for_one">2x1</SelectItem><SelectItem value="second_half">Segunda unidad al 50%</SelectItem></SelectContent></Select></div></div>
             {form.promotion_type === "percentage" ? <div className="space-y-2"><Label htmlFor="promo-value">Porcentaje</Label><Input id="promo-value" type="number" min="0.01" max="100" step="0.01" value={form.value} onChange={(event) => setForm({ ...form, value: Number(event.target.value) })} /></div> : null}
             <div className="space-y-2"><Label htmlFor="promo-text">Mensaje para el cliente y el bot</Label><Textarea id="promo-text" className="min-h-24" value={form.text} onChange={(event) => setForm({ ...form, text: event.target.value })} placeholder="Los martes llévate dos hamburguesas y paga una." /><p className="text-xs text-muted-foreground">El mensaje informa; el backend siempre decide y calcula el descuento real.</p></div>

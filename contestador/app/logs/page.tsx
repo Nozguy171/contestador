@@ -233,8 +233,8 @@ export default function LogsPage() {
                   <p className="text-xs text-muted-foreground">Llamadas totales</p>
                   <p className="text-2xl font-semibold">{callsTotal}</p>
                 </div>
-                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-50">
-                  <Phone className="h-5 w-5 text-blue-600" />
+                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-info/10">
+                  <Phone className="h-5 w-5 text-info" />
                 </div>
               </div>
             </CardContent>
@@ -249,8 +249,8 @@ export default function LogsPage() {
                     {stats.total ? Math.round((stats.converted / stats.total) * 100) : 0}%
                   </p>
                 </div>
-                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-50">
-                  <BarChart3 className="h-5 w-5 text-emerald-600" />
+                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-success/10">
+                  <BarChart3 className="h-5 w-5 text-success" />
                 </div>
               </div>
             </CardContent>
@@ -263,8 +263,8 @@ export default function LogsPage() {
                   <p className="text-xs text-muted-foreground">Duración prom. cargadas</p>
                   <p className="text-2xl font-semibold">{formatDuration(Math.round(stats.avgDuration))}</p>
                 </div>
-                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-50">
-                  <Clock className="h-5 w-5 text-amber-600" />
+                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-warning/10">
+                  <Clock className="h-5 w-5 text-warning" />
                 </div>
               </div>
             </CardContent>
@@ -279,8 +279,8 @@ export default function LogsPage() {
                     {stats.hasConfidence ? `${Math.round(stats.avgConfidence * 100)}%` : "Sin medición"}
                   </p>
                 </div>
-                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-violet-50">
-                  <Activity className="h-5 w-5 text-violet-600" />
+                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-highlight/10">
+                  <Activity className="h-5 w-5 text-highlight" />
                 </div>
               </div>
             </CardContent>
@@ -319,8 +319,8 @@ export default function LogsPage() {
         </p>
 
         {errorMessage ? (
-          <Card className="border-red-200 bg-red-50">
-            <CardContent className="py-4 text-sm text-red-700">{errorMessage}</CardContent>
+          <Card className="border-destructive/25 bg-destructive/10">
+            <CardContent className="py-4 text-sm text-destructive">{errorMessage}</CardContent>
           </Card>
         ) : null}
 
@@ -451,7 +451,7 @@ export default function LogsPage() {
                       </TableCell>
                       <TableCell>
                         {log.resultedInOrder ? (
-                          <Badge className="border-green-200 bg-green-50 text-green-700">
+                          <Badge className="border-success/25 bg-success/10 text-success">
                             <CheckCircle className="mr-1 h-3 w-3" />
                             Sí
                           </Badge>
@@ -525,12 +525,12 @@ export default function LogsPage() {
                   <div className="flex min-w-0 items-center gap-4">
                     <div
                       className={`flex h-12 w-12 items-center justify-center rounded-xl ${
-                        selectedLog.resultedInOrder ? "bg-green-50" : "bg-secondary"
+                        selectedLog.resultedInOrder ? "bg-success/10" : "bg-secondary"
                       }`}
                     >
                       <Phone
                         className={`h-6 w-6 ${
-                          selectedLog.resultedInOrder ? "text-green-600" : "text-muted-foreground"
+                          selectedLog.resultedInOrder ? "text-success" : "text-muted-foreground"
                         }`}
                       />
                     </div>
@@ -570,18 +570,18 @@ export default function LogsPage() {
                   </div>
 
                   {selectedLog.draftCart && (selectedLog.draftCart.items.length || selectedLog.draftCart.unavailableItems?.length) ? (
-                    <Card className="border-blue-200 bg-blue-50/40">
+                    <Card className="border-info/25 bg-info/5">
                       <CardHeader className="pb-3">
                         <CardTitle className="flex items-center justify-between gap-3 text-sm font-medium">
                           <span>Carrito preliminar</span>
-                          <span className="rounded-full bg-blue-100 px-2 py-1 text-[11px] text-blue-700">
+                          <span className="rounded-full bg-info/10 px-2 py-1 text-[11px] text-info">
                             {selectedLog.sessionState === "active" ? "En vivo" : selectedLog.sessionState}
                           </span>
                         </CardTitle>
                       </CardHeader>
                       <CardContent className="space-y-3 pt-0">
                         {selectedLog.draftCart.unavailableItems?.length ? (
-                          <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+                          <div className="rounded-lg border border-warning/25 bg-warning/10 p-3 text-sm text-warning">
                             No disponibles: {selectedLog.draftCart.unavailableItems.join(", ")}
                           </div>
                         ) : null}
@@ -608,7 +608,7 @@ export default function LogsPage() {
                           </span>
                         </div>
                         {selectedLog.draftCart.quote?.cashChangeFor && selectedLog.draftCart.quote.changeDue !== undefined ? (
-                          <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+                          <div className="rounded-lg border border-warning/25 bg-warning/10 p-3 text-sm text-warning">
                             Se ocupa cambio: paga con ${selectedLog.draftCart.quote.cashChangeFor.toFixed(2)} · entregar ${selectedLog.draftCart.quote.changeDue.toFixed(2)}
                           </div>
                         ) : null}
@@ -753,7 +753,7 @@ export default function LogsPage() {
                       ) : canReviewEvents && voiceEvents.length ? (
                         <>
                           {voiceEventsTruncated ? (
-                            <p className="text-xs text-amber-700">Vista limitada a los 1,000 eventos más recientes.</p>
+                            <p className="text-xs text-warning">Vista limitada a los 1,000 eventos más recientes.</p>
                           ) : null}
                           <div className="max-h-80 space-y-2 overflow-y-auto rounded-lg border p-2">
                             {voiceEvents.map((event) => (

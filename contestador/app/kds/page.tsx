@@ -20,10 +20,10 @@ const columns: Array<{
   color: string
   icon: typeof ShoppingBag
 }> = [
-  { id: "incoming", title: "Por confirmar", description: "Revisar antes de preparar", statuses: ["new"], color: "border-blue-200 bg-blue-50/40", icon: ShoppingBag },
-  { id: "kitchen", title: "En cocina", description: "Confirmados y preparando", statuses: ["confirmed", "preparing"], color: "border-amber-200 bg-amber-50/40", icon: ChefHat },
-  { id: "ready", title: "Listos", description: "Esperando entrega o reparto", statuses: ["ready"], color: "border-emerald-200 bg-emerald-50/40", icon: Check },
-  { id: "delivery", title: "En reparto", description: "Rumbo al domicilio", statuses: ["out_for_delivery"], color: "border-violet-200 bg-violet-50/40", icon: Bike },
+  { id: "incoming", title: "Por confirmar", description: "Revisar antes de preparar", statuses: ["new"], color: "border-info/25 bg-info/5", icon: ShoppingBag },
+  { id: "kitchen", title: "En cocina", description: "Confirmados y preparando", statuses: ["confirmed", "preparing"], color: "border-warning/25 bg-warning/5", icon: ChefHat },
+  { id: "ready", title: "Listos", description: "Esperando entrega o reparto", statuses: ["ready"], color: "border-success/25 bg-success/5", icon: Check },
+  { id: "delivery", title: "En reparto", description: "Rumbo al domicilio", statuses: ["out_for_delivery"], color: "border-highlight/25 bg-highlight/5", icon: Bike },
 ]
 
 function elapsed(createdAt: string, now: number) {
@@ -99,9 +99,9 @@ export default function KdsPage() {
           <div className="flex flex-col items-start gap-2 sm:items-end"><Button variant="outline" className="rounded-xl" disabled={isRefreshing} onClick={() => void load(true)}><RefreshCw className={`mr-2 h-4 w-4 ${isRefreshing ? "animate-spin" : ""}`} />{isRefreshing ? "Actualizando..." : "Actualizar ahora"}</Button>{lastUpdated ? <p className="text-xs text-muted-foreground">Última actualización: {lastUpdated.toLocaleTimeString("es-MX", { hour: "numeric", minute: "2-digit", second: "2-digit" })}</p> : null}</div>
         </div>
 
-        {errorMessage ? <Card className="border-red-200 bg-red-50"><CardContent className="py-4 text-sm text-red-700">{errorMessage}</CardContent></Card> : null}
+        {errorMessage ? <Card className="border-destructive/25 bg-destructive/10"><CardContent className="py-4 text-sm text-destructive">{errorMessage}</CardContent></Card> : null}
 
-        <div className="grid gap-3 sm:grid-cols-3"><Card className="gap-0 py-4"><CardContent className="flex items-center gap-3 px-4"><ShoppingBag className="h-5 w-5 text-blue-600" /><div><p className="text-xs text-muted-foreground">Pedidos activos</p><p className="text-xl font-semibold">{activeOrders.length}</p></div></CardContent></Card><Card className="gap-0 py-4"><CardContent className="flex items-center gap-3 px-4"><ChefHat className="h-5 w-5 text-amber-600" /><div><p className="text-xs text-muted-foreground">En cocina</p><p className="text-xl font-semibold">{activeOrders.filter((order) => ["confirmed", "preparing"].includes(order.status)).length}</p></div></CardContent></Card><Card className={`gap-0 py-4 ${lateOrders ? "border-red-200 bg-red-50" : ""}`}><CardContent className="flex items-center gap-3 px-4"><TimerReset className={`h-5 w-5 ${lateOrders ? "text-red-600" : "text-muted-foreground"}`} /><div><p className="text-xs text-muted-foreground">Más de 20 minutos</p><p className="text-xl font-semibold">{lateOrders}</p></div></CardContent></Card></div>
+        <div className="grid gap-3 sm:grid-cols-3"><Card className="gap-0 py-4"><CardContent className="flex items-center gap-3 px-4"><ShoppingBag className="h-5 w-5 text-info" /><div><p className="text-xs text-muted-foreground">Pedidos activos</p><p className="text-xl font-semibold">{activeOrders.length}</p></div></CardContent></Card><Card className="gap-0 py-4"><CardContent className="flex items-center gap-3 px-4"><ChefHat className="h-5 w-5 text-warning" /><div><p className="text-xs text-muted-foreground">En cocina</p><p className="text-xl font-semibold">{activeOrders.filter((order) => ["confirmed", "preparing"].includes(order.status)).length}</p></div></CardContent></Card><Card className={`gap-0 py-4 ${lateOrders ? "border-destructive/25 bg-destructive/10" : ""}`}><CardContent className="flex items-center gap-3 px-4"><TimerReset className={`h-5 w-5 ${lateOrders ? "text-destructive" : "text-muted-foreground"}`} /><div><p className="text-xs text-muted-foreground">Más de 20 minutos</p><p className="text-xl font-semibold">{lateOrders}</p></div></CardContent></Card></div>
 
         {isLoading ? <Card><CardContent className="py-12 text-center text-sm text-muted-foreground">Cargando pedidos...</CardContent></Card> : (
           <div className="grid items-start gap-4 md:grid-cols-2 xl:grid-cols-4">
@@ -123,14 +123,14 @@ export default function KdsPage() {
                           <CardHeader className="border-b border-border p-4">
                             <div className="flex items-start justify-between gap-3">
                               <div><CardTitle className="text-base">{order.folio}</CardTitle><p className="mt-1 text-xs text-muted-foreground">{order.customerName}</p><div className="mt-2"><StatusBadge status={order.status} size="sm" /></div></div>
-                              <div className="flex max-w-28 flex-col items-end gap-1"><Badge variant={order.source === "voice" ? "default" : "secondary"}>{order.source === "voice" ? "Llamada" : order.source === "kiosk" ? "Autoservicio" : "POS"}</Badge><Badge variant="outline">{order.type === "delivery" ? "Entrega" : "Recoger"}</Badge><p className={`mt-1 flex items-center justify-end gap-1 text-xs ${isLate ? "font-semibold text-red-600" : "text-muted-foreground"}`}><Clock3 className="h-3 w-3" />{elapsed(order.createdAt, now)}</p></div>
+                              <div className="flex max-w-28 flex-col items-end gap-1"><Badge variant={order.source === "voice" ? "default" : "secondary"}>{order.source === "voice" ? "Llamada" : order.source === "kiosk" ? "Autoservicio" : "POS"}</Badge><Badge variant="outline">{order.type === "delivery" ? "Entrega" : "Recoger"}</Badge><p className={`mt-1 flex items-center justify-end gap-1 text-xs ${isLate ? "font-semibold text-destructive" : "text-muted-foreground"}`}><Clock3 className="h-3 w-3" />{elapsed(order.createdAt, now)}</p></div>
                             </div>
                           </CardHeader>
                           <CardContent className="space-y-4 p-4">
                             <div className="space-y-3">
-                              {order.items.map((item) => <div key={item.id}><p className="text-sm font-semibold">{item.quantity} × {item.name}</p>{item.modifiers?.map((modifier) => <p key={modifier} className="ml-4 text-xs text-muted-foreground">• {modifier}</p>)}{item.notes ? <p className="ml-4 text-xs font-medium text-amber-700">Nota: {item.notes}</p> : null}</div>)}
+                              {order.items.map((item) => <div key={item.id}><p className="text-sm font-semibold">{item.quantity} × {item.name}</p>{item.modifiers?.map((modifier) => <p key={modifier} className="ml-4 text-xs text-muted-foreground">• {modifier}</p>)}{item.notes ? <p className="ml-4 text-xs font-medium text-warning">Nota: {item.notes}</p> : null}</div>)}
                             </div>
-                            {order.notes ? <p className="rounded-lg bg-amber-50 p-2 text-xs text-amber-800">{order.notes}</p> : null}
+                            {order.notes ? <p className="rounded-lg bg-warning/10 p-2 text-xs text-warning">{order.notes}</p> : null}
                             {nextStatus ? <Button className="w-full rounded-xl" disabled={updatingId === order.id} onClick={() => void advance(order)}>{updatingId === order.id ? "Actualizando..." : getStatusActionLabel(nextStatus)}</Button> : null}
                           </CardContent>
                         </Card>

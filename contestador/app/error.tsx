@@ -18,7 +18,7 @@ export default function ErrorPage({
   return (
     <main className="grid min-h-screen place-items-center bg-background p-6">
       <section className="w-full max-w-md rounded-3xl border bg-card p-8 text-center shadow-xl shadow-slate-200/50">
-        <div className="mx-auto mb-5 grid h-14 w-14 place-items-center rounded-2xl bg-red-50 text-red-600">
+        <div className="mx-auto mb-5 grid h-14 w-14 place-items-center rounded-2xl bg-destructive/10 text-destructive">
           <AlertTriangle className="h-7 w-7" />
         </div>
         <h1 className="text-xl font-semibold">Algo no salió como esperábamos</h1>

@@ -289,7 +289,7 @@ export function ProductFormDialog({
                         </Button>
                       </div>
                       {categoryError ? (
-                        <p className="mt-3 text-xs text-red-600">{categoryError}</p>
+                        <p className="mt-3 text-xs text-destructive">{categoryError}</p>
                       ) : null}
                     </div>
                   </div>
@@ -525,7 +525,7 @@ export function ProductFormDialog({
                     </Button>
                   </div>
                   {!inventoryItems.length ? (
-                    <div className="flex gap-3 rounded-xl bg-amber-50 p-3 text-xs leading-5 text-amber-800">
+                    <div className="flex gap-3 rounded-xl bg-warning/10 p-3 text-xs leading-5 text-warning">
                       <Boxes className="mt-0.5 h-4 w-4 shrink-0" />
                       Primero agrega materias primas en Inventario. Puedes guardar este producto sin receta.
                     </div>
@@ -669,7 +669,7 @@ export function ProductFormDialog({
           </div>
 
           {formError ? (
-            <p className="border-t border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 sm:px-6">
+            <p className="border-t border-destructive/25 bg-destructive/10 px-4 py-3 text-sm text-destructive sm:px-6">
               {formError}
             </p>
           ) : null}

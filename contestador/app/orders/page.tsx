@@ -198,8 +198,8 @@ export default function OrdersPage() {
 
         {/* Orders Grid */}
         {errorMessage ? (
-          <Card className="border-red-200 bg-red-50">
-            <CardContent className="py-4 text-sm text-red-700">{errorMessage}</CardContent>
+          <Card className="border-destructive/25 bg-destructive/10">
+            <CardContent className="py-4 text-sm text-destructive">{errorMessage}</CardContent>
           </Card>
         ) : null}
 
@@ -239,12 +239,12 @@ export default function OrdersPage() {
                       {/* Order Info */}
                       <div className="col-span-2 flex min-w-0 items-start gap-3 lg:col-span-1 lg:gap-4">
                         <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl sm:h-12 sm:w-12 ${
-                          order.type === "delivery" ? "bg-violet-50" : "bg-blue-50"
+                          order.type === "delivery" ? "bg-highlight/10" : "bg-info/10"
                         }`}>
                           {order.type === "delivery" ? (
-                            <MapPin className="h-6 w-6 text-violet-600" />
+                            <MapPin className="h-6 w-6 text-highlight" />
                           ) : (
-                            <Package className="h-6 w-6 text-blue-600" />
+                            <Package className="h-6 w-6 text-info" />
                           )}
                         </div>
                         <div className="flex-1 min-w-0">

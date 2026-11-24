@@ -23,6 +23,7 @@ import {
 import { MobileSidebar } from "./mobile-sidebar"
 import { clearSession, getStoredBusinesses, getStoredUser } from "@/lib/api"
 import { InventoryNotifications } from "./inventory-notifications"
+import { ThemeToggle } from "./theme-toggle"
 
 export function Topbar() {
   const router = useRouter()
@@ -57,7 +58,7 @@ export function Topbar() {
     .join("") || "VO"
 
   return (
-    <header className="sticky top-0 z-30 flex h-16 items-center justify-between border-b border-border bg-card px-4 lg:px-6">
+    <header className="sticky top-0 z-30 flex h-16 items-center justify-between border-b border-border bg-background/80 px-4 backdrop-blur-md lg:px-6">
       <div className="flex items-center gap-4">
         <Sheet>
           <SheetTrigger asChild>
@@ -76,7 +77,7 @@ export function Topbar() {
         </Sheet>
 
         <div className="hidden md:flex items-center gap-2 rounded-xl border border-border bg-background px-3 py-2">
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-accent/15 text-accent-foreground">
+          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-brand/15 text-brand">
             <Building2 className="h-4 w-4" />
           </div>
           <div className="flex flex-col">
@@ -87,6 +88,7 @@ export function Topbar() {
       </div>
 
       <div className="flex items-center gap-2">
+        <ThemeToggle />
         <InventoryNotifications />
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
