@@ -315,6 +315,24 @@ def build_business_voice_context(business: Any) -> dict[str, Any]:
     }
 
 
+def build_caller_context(profile: dict | None) -> str:
+    if not profile or not profile.get("orders_count"):
+        name = (profile or {}).get("name")
+        return f"Cliente que llama: {name}, sin pedidos previos." if name else "Cliente nuevo: no hay pedidos previos con este número."
+    import json
+
+    return (
+        "Cliente frecuente (datos de sus pedidos anteriores con este mismo número):\n"
+        f"{json.dumps(profile, ensure_ascii=False)}\n"
+        "Cómo usarlos:\n"
+        "- Saluda por su nombre sólo si lo tienes. Puede llamar otra persona desde ese teléfono: si dice otro nombre, usa el que diga.\n"
+        "- Si tiene usual_address y el pedido es a domicilio, pregunta \"¿Te lo mandamos a la colonia <colony> como siempre?\" sin dictar calle ni número. "
+        "Si confirma, usa esos datos en delivery_address_parts. Si no, pide la dirección nueva por partes.\n"
+        "- Si pide \"lo de siempre\" o \"lo mismo de la vez pasada\", ofrece last_order_items en una frase y, si confirma, agrégalos con add_to_cart (id=product_id, qty=quantity, modifiers=modifier_ids, notes=notes).\n"
+        "- Puedes sugerir uno de favorite_items si duda, sin insistir. No leas su historial completo ni montos anteriores."
+    )
+
+
 def build_adaptation_phrases(business: Any, limit: int = 100) -> list[str]:
     """Words the phone ASR should expect: menu names, what they include, options, colonias."""
     phrases: list[str] = []
