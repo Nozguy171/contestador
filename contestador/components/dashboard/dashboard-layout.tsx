@@ -4,7 +4,14 @@ import { useEffect, useState } from "react"
 import { useRouter } from "next/navigation"
 import { Sidebar } from "./sidebar"
 import { Topbar } from "./topbar"
-import { getStoredToken } from "@/lib/api"
+import { BlockedScreen } from "./blocked-screen"
+import {
+  BUSINESS_BLOCKED_EVENT,
+  getStoredCurrentBusiness,
+  getStoredToken,
+  isPlatformAdmin,
+  type BusinessBlockedDetail,
+} from "@/lib/api"
 
 interface DashboardLayoutProps {
   children: React.ReactNode
@@ -13,6 +20,7 @@ interface DashboardLayoutProps {
 export function DashboardLayout({ children }: DashboardLayoutProps) {
   const router = useRouter()
   const [isReady, setIsReady] = useState(false)
+  const [blocked, setBlocked] = useState<BusinessBlockedDetail | null>(null)
 
   useEffect(() => {
     if (!getStoredToken()) {
@@ -20,11 +28,27 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
       return
     }
 
+    const admin = isPlatformAdmin()
+    const business = getStoredCurrentBusiness()
+    if (!admin && business?.is_blocked) {
+      setBlocked({ message: business.blocked_message ?? null, contact: business.blocked_contact ?? null })
+    }
+
+    function handleBlocked(event: Event) {
+      if (!admin) setBlocked((event as CustomEvent<BusinessBlockedDetail>).detail)
+    }
+
+    window.addEventListener(BUSINESS_BLOCKED_EVENT, handleBlocked)
     setIsReady(true)
+    return () => window.removeEventListener(BUSINESS_BLOCKED_EVENT, handleBlocked)
   }, [router])
 
   if (!isReady) {
     return null
+  }
+
+  if (blocked) {
+    return <BlockedScreen message={blocked.message} contact={blocked.contact} />
   }
 
   return (

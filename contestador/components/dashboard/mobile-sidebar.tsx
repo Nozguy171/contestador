@@ -1,8 +1,10 @@
 "use client"
 
+import { useEffect, useState } from "react"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
 import { cn } from "@/lib/utils"
+import { isPlatformAdmin } from "@/lib/api"
 import {
   Gauge,
   LayoutDashboard,
@@ -18,6 +20,7 @@ import {
   Boxes,
   BrainCircuit,
   Tags,
+  ShieldCheck,
 } from "lucide-react"
 import { SheetClose } from "@/components/ui/sheet"
 
@@ -40,6 +43,9 @@ const navigation = [
 
 export function MobileSidebar() {
   const pathname = usePathname()
+  const [isAdmin, setIsAdmin] = useState(false)
+  useEffect(() => setIsAdmin(isPlatformAdmin()), [])
+  const items = isAdmin ? [...navigation, { name: "Administración", href: "/admin", icon: ShieldCheck }] : navigation
 
   return (
     <div className="flex h-full flex-col bg-sidebar">
@@ -56,7 +62,7 @@ export function MobileSidebar() {
       </div>
 
       <nav className="flex-1 space-y-1 p-3 overflow-y-auto">
-        {navigation.map((item) => {
+        {items.map((item) => {
           const isActive = pathname === item.href || 
             (item.href !== "/" && pathname.startsWith(item.href))
           

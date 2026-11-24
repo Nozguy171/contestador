@@ -6,7 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation"
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Mail, Lock, ArrowRight, PhoneCall, Loader2 } from "lucide-react"
-import { getStoredToken, loginRequest, persistSession } from "@/lib/api"
+import { getStoredToken, isPlatformAdmin, loginRequest, persistSession } from "@/lib/api"
 
 function LoginPageContent() {
   const router = useRouter()
@@ -27,7 +27,7 @@ function LoginPageContent() {
 
   useEffect(() => {
     if (getStoredToken()) {
-      router.replace("/")
+      router.replace(isPlatformAdmin() ? "/admin" : "/")
     }
   }, [router])
 
@@ -46,7 +46,7 @@ function LoginPageContent() {
       const response = await loginRequest(email.trim(), password)
       persistSession(response.data, { rememberMe })
 
-      router.push("/")
+      router.push(response.data.user.is_platform_admin ? "/admin" : "/")
       router.refresh()
     } catch (error) {
       setErrorMessage(

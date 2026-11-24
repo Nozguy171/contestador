@@ -97,7 +97,7 @@ export async function apiFetch<T = unknown>(
       let resolvedBusinessId =
         businessId ?? getStoredValue(STORAGE_KEYS.businessId)
 
-      if (!resolvedBusinessId && path !== "/api/v1/auth/me") {
+      if (!resolvedBusinessId && path !== "/api/v1/auth/me" && !path.startsWith("/api/v1/admin")) {
         resolvedBusinessId = await resolveBusinessIdFromProfile(token)
       }
 
@@ -128,6 +128,13 @@ export async function apiFetch<T = unknown>(
         window.location.assign("/login")
       }
     }
+    if (response.status === 423 && data?.error === "business_blocked" && typeof window !== "undefined") {
+      window.dispatchEvent(
+        new CustomEvent<BusinessBlockedDetail>(BUSINESS_BLOCKED_EVENT, {
+          detail: { message: data?.message ?? null, contact: data?.contact ?? null },
+        })
+      )
+    }
     const message =
       response.status >= 500
         ? "El servidor tuvo un problema. Nada se guardó; inténtalo de nuevo."
@@ -136,6 +143,15 @@ export async function apiFetch<T = unknown>(
   }
 
   return data as T
+}
+
+export const BUSINESS_BLOCKED_EVENT = "business-blocked"
+
+export type BlockedContact = { name: string; phone: string }
+
+export type BusinessBlockedDetail = {
+  message: string | null
+  contact: BlockedContact | null
 }
 
 export type LoginResponse = {
@@ -147,6 +163,7 @@ export type LoginResponse = {
       name: string
       email: string
       is_active: boolean
+      is_platform_admin?: boolean
       created_at?: string
       updated_at?: string
     }
@@ -157,6 +174,9 @@ export type LoginResponse = {
       email?: string | null
       phone?: string | null
       address?: string | null
+      is_blocked?: boolean
+      blocked_message?: string | null
+      blocked_contact?: BlockedContact
     }>
   }
 }
@@ -170,6 +190,7 @@ export type RegisterResponse = {
       name: string
       email: string
       is_active: boolean
+      is_platform_admin?: boolean
       created_at?: string
       updated_at?: string
     }
@@ -180,6 +201,9 @@ export type RegisterResponse = {
       email?: string | null
       phone?: string | null
       address?: string | null
+      is_blocked?: boolean
+      blocked_message?: string | null
+      blocked_contact?: BlockedContact
     }>
   }
 }
@@ -1665,4 +1689,141 @@ export async function getUsage(month?: string) {
   const query = month ? `?month=${encodeURIComponent(month)}` : ""
   const response = await apiFetch<{ data: UsageSummary }>(`/api/v1/usage${query}`, { method: "GET", auth: true })
   return response.data
+}
+
+export function isPlatformAdmin() {
+  return Boolean(getStoredUser()?.is_platform_admin)
+}
+
+export function getStoredCurrentBusiness() {
+  const businessId = getStoredValue(STORAGE_KEYS.businessId)
+  return getStoredBusinesses().find((item: { id?: number | string }) => String(item.id) === String(businessId)) as
+    | { id: number; name: string; is_blocked?: boolean; blocked_message?: string | null; blocked_contact?: BlockedContact }
+    | undefined
+}
+
+export interface AdminSettings {
+  base_mxn: number
+  markup: number
+  usd_mxn: number
+  contact: BlockedContact
+}
+
+export interface AdminBusinessStats {
+  calls: number
+  minutes: number
+  orders: number
+  gemini_usd: number
+  twilio_usd: number
+  provider_usd: number
+  provider_mxn: number
+  usage_mxn: number
+  charge_mxn: number
+  margin_mxn: number
+  margin_pct: number
+  cost_per_call_mxn: number
+  calls_without_cost: number
+}
+
+export interface AdminBusiness {
+  id: number
+  name: string
+  created_at: string
+  twilio_phone_number: string | null
+  is_blocked: boolean
+  blocked_message: string | null
+  owners: string[]
+  pricing: { base_mxn: number; markup: number; uses_default: boolean }
+  stats: AdminBusinessStats
+  order_revenue_mxn: number
+}
+
+export interface AdminBusinessList {
+  month: string
+  totals: { businesses: number; calls: number; minutes: number; provider_mxn: number; charge_mxn: number; margin_mxn: number }
+  businesses: AdminBusiness[]
+}
+
+export interface AdminUser {
+  id: number
+  name: string
+  email: string
+  role: string
+  is_active: boolean
+  created_at: string
+}
+
+export interface AdminBusinessDetail extends AdminBusiness {
+  daily: Array<{ date: string; calls: number; minutes: number; provider_mxn: number; charge_mxn: number }>
+  users: AdminUser[]
+  history: Array<{ month: string; calls: number; provider_mxn: number; charge_mxn: number; margin_mxn: number }>
+}
+
+async function adminRequest<T>(path: string, init: RequestInit = {}) {
+  const response = await apiFetch<{ data: T }>(`/api/v1/admin${path}`, { method: "GET", ...init, auth: true })
+  return response.data
+}
+
+export function getAdminSettings() {
+  return adminRequest<AdminSettings>("/settings")
+}
+
+export function listAdminBusinesses(month: string) {
+  return adminRequest<AdminBusinessList>(`/businesses?month=${encodeURIComponent(month)}`)
+}
+
+export function getAdminBusiness(id: string | number, month: string) {
+  return adminRequest<AdminBusinessDetail>(`/businesses/${id}?month=${encodeURIComponent(month)}`)
+}
+
+export function updateAdminBusinessPricing(id: string | number, payload: { base_mxn: number | null; markup: number | null }) {
+  return adminRequest<unknown>(`/businesses/${id}/pricing`, { method: "PATCH", body: JSON.stringify(payload) })
+}
+
+export function setAdminBusinessBlocked(id: string | number, blocked: boolean, message?: string) {
+  return adminRequest<unknown>(`/businesses/${id}/block`, { method: "POST", body: JSON.stringify({ blocked, message }) })
+}
+
+export function setAdminUserPassword(id: string | number, password: string) {
+  return adminRequest<unknown>(`/users/${id}/password`, { method: "POST", body: JSON.stringify({ password }) })
+}
+
+export function setAdminUserActive(id: string | number, active: boolean) {
+  return adminRequest<unknown>(`/users/${id}/active`, { method: "POST", body: JSON.stringify({ active }) })
+}
+
+export type AdminUserRole = "owner" | "manager" | "agent" | "viewer"
+
+export function createAdminBusiness(payload: {
+  business_name: string
+  owner_name: string
+  owner_email: string
+  twilio_phone_number?: string
+  base_mxn?: number | null
+  markup?: number | null
+}) {
+  return adminRequest<{ business: { id: number; name: string }; user: { id: number; email: string }; setup_url: string }>("/businesses", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  })
+}
+
+export function createAdminBusinessUser(businessId: string | number, payload: { name: string; email: string; role: AdminUserRole }) {
+  return adminRequest<{ user: AdminUser; setup_url: string }>(`/businesses/${businessId}/users`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  })
+}
+
+export function createAdminSetupLink(userId: string | number) {
+  return adminRequest<{ setup_url: string }>(`/users/${userId}/setup-link`, { method: "POST" })
+}
+
+export async function getPasswordSetup(token: string) {
+  const response = await apiFetch<{ data: { email: string; name: string } }>(`/api/v1/auth/password-setup?token=${encodeURIComponent(token)}`, { method: "GET" })
+  return response.data
+}
+
+export function submitPasswordSetup(token: string, password: string) {
+  return apiFetch("/api/v1/auth/password-setup", { method: "POST", body: JSON.stringify({ token, password }) })
 }
