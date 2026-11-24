@@ -105,7 +105,7 @@ class VoiceRuntimeConfig:
             voice_stream_path=config.get("VOICE_STREAM_PATH", "/api/v1/voice/twilio/media-stream"),
             voice_status_path=config.get("VOICE_STATUS_PATH", "/api/v1/voice/twilio/status"),
             voice_stream_token_ttl_seconds=int(config.get("VOICE_STREAM_TOKEN_TTL_SECONDS", 300)),
-            voice_start_of_speech_sensitivity=config.get("VOICE_START_OF_SPEECH_SENSITIVITY", "START_SENSITIVITY_LOW"),
+            voice_start_of_speech_sensitivity=config.get("VOICE_START_OF_SPEECH_SENSITIVITY", "START_SENSITIVITY_HIGH"),
             voice_end_of_speech_sensitivity=config.get("VOICE_END_OF_SPEECH_SENSITIVITY", "END_SENSITIVITY_LOW"),
             voice_prefix_padding_ms=int(config.get("VOICE_PREFIX_PADDING_MS", 120)),
             voice_silence_duration_ms=int(config.get("VOICE_SILENCE_DURATION_MS", 700)),
@@ -315,6 +315,33 @@ def build_business_voice_context(business: Any) -> dict[str, Any]:
     }
 
 
+def build_adaptation_phrases(business: Any, limit: int = 100) -> list[str]:
+    """Words the phone ASR should expect: menu names, what they include, options, colonias."""
+    phrases: list[str] = []
+    seen: set[str] = set()
+
+    def add(value: Any) -> None:
+        text = " ".join(str(value or "").split())[:60]
+        if text and text.casefold() not in seen and len(phrases) < limit:
+            seen.add(text.casefold())
+            phrases.append(text)
+
+    add(getattr(business, "name", None))
+    products = [item for item in (getattr(business, "products", None) or []) if item.is_active]
+    for product in products:
+        add(product.name)
+        for alias in product.aliases or []:
+            add(alias)
+    for product in products:
+        for modifier in product.modifiers or []:
+            if modifier.is_active:
+                add(modifier.name)
+    for zone in build_business_voice_context(business)["delivery_zone_coverage"]:
+        for settlement in zone["settlements"]:
+            add(settlement)
+    return phrases
+
+
 def build_gemini_system_prompt(business: Any) -> str:
     context = build_business_voice_context(business)
     settings = context["settings"]
@@ -325,7 +352,7 @@ def build_gemini_system_prompt(business: Any) -> str:
         "- Para explorar el menú, llama list_menu_categories; presenta categorías brevemente y busca los productos pedidos con search_menu usando category_id y page. "
         "Ofrece la siguiente página sólo si el cliente pide ver más. Usa resolve_menu_item para nombres dudosos o alias y pide aclaración si devuelve varios candidatos."
         if settings["voice_menu_v2_enabled"]
-        else "- Para conocer el menú completo llama search_menu con query vacío; para buscar un producto concreto usa search_menu y después get_item_options."
+        else "- Para conocer el menú completo llama search_menu con query vacío; para buscar un producto concreto usa search_menu con el nombre como lo dijo el cliente. Si el nombre es dudoso usa resolve_menu_item y pide aclaración si devuelve varios candidatos."
     )
     faq_lines = "\n".join(
         f"- {faq['question']}: {faq['answer']}" for faq in context["faqs"]
@@ -413,6 +440,8 @@ Comportamiento del bot:
 
 Reglas:
 - Responde siempre en español.
+- Es una llamada telefónica: el audio puede llegar cortado o con ruido. Si lo que oíste no tiene sentido para un pedido, pide que lo repita en pocas palabras; nunca adivines un producto, cantidad, nombre o dirección.
+- Respuestas de una o dos frases. No hagas listas largas por teléfono.
 - Sé breve, claro y útil.
 - Suena como una persona amable y atenta, no como un formulario ni un operador leyendo pasos.
 - No menciones el flujo, las herramientas, el sistema, el carrito interno ni "para no pedirte todo junto".
@@ -424,7 +453,12 @@ Reglas:
 - Nunca aceptes ni propongas un tenantId o businessId: la sesión ya está ligada al negocio correcto.
 - No calcules precios ni asumas disponibilidad. Usa siempre las herramientas del backend.
 {menu_instructions}
-- No enumeres todo el menú de golpe. Confirma precio y disponibilidad con get_item_options antes de agregar un producto.
+- No enumeres todo el menú de golpe.
+- search_menu ya trae precio, disponibilidad, "includes" (lo que lleva el producto) y modificadores: no llames get_item_options después, agrega directo con add_to_cart.
+- No preguntes por lo que lleva un producto ni lo leas a menos que el cliente pregunte. Si pregunta "¿qué lleva?", di la lista de "includes".
+- Si el cliente pide quitar algo ("sin cebolla", "sin verdura"), usa el modificador de quitar correspondiente. "Sin verdura" o "sin nada" quita todo lo de "includes" que sea verdura o todo, según lo que diga. "Con todo" es sin modificadores.
+- Si pide algo que no existe como modificador gratis ("salsa aparte", "poca cebolla", "bien dorados"), ponlo en notes de esa línea; no digas que no se puede. Si pide agregar algo que no está en el menú y tendría costo, no lo inventes: dile que no lo manejan.
+- Pregunta una opción sólo si el producto tiene un grupo con is_required=true y el cliente no la dijo.
 - Cuando el cliente diga un producto y cantidad, llama inmediatamente add_to_cart; no esperes hasta el final ni afirmes que lo agregaste sin ok=true.
 - Si search_menu o resolve_menu_item no encuentra un producto, no lo agregues: registra el nombre con mark_unavailable_item, informa que no está en el menú y pregunta si quiere seguir sin él. Sólo después de que acepte, llama resolve_unavailable_item antes de cotizar. Si get_item_options dice que está agotado, sigue el mismo flujo; si hay candidatos disponibles, aclara cuál pidió.
 - Antes de cotizar llama get_cart. Si el carrito está vacío, no digas que se perdió: todavía no se había agregado y debes pedir el producto y la cantidad.

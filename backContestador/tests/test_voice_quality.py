@@ -9,8 +9,14 @@ from app.services.orders import OrderValidationError
 
 
 class TranscriptAssemblyTests(unittest.TestCase):
-    def test_repeated_final_segments_are_preserved(self):
-        self.assertEqual(_join_transcript_pieces(["Sí", "sí"]), "Sí sí")
+    def test_repeated_fragments_are_preserved(self):
+        self.assertEqual(_join_transcript_pieces(["Sí,", " sí"]), "Sí, sí")
+
+    def test_fragments_keep_provider_spacing(self):
+        self.assertEqual(_join_transcript_pieces(["Gra", "cias por", " lla", "mar."]), "Gracias por llamar.")
+
+    def test_sentence_after_punctuation_gets_space(self):
+        self.assertEqual(_join_transcript_pieces(["Hola.", "Quiero tacos"]), "Hola. Quiero tacos")
 
     def test_punctuation_does_not_gain_a_space(self):
         self.assertEqual(_join_transcript_pieces(["¿Qué tal", "?"]), "¿Qué tal?")
@@ -110,6 +116,26 @@ class MenuResolverTests(unittest.TestCase):
         result = MenuResolver.resolve("tacos al pastor", products)
         self.assertEqual(result["status"], "ambiguous")
         self.assertEqual(len(result["candidates"]), 2)
+
+
+class SpokenMenuNameTests(unittest.TestCase):
+    def product(self, product_id, name):
+        return SimpleNamespace(id=product_id, name=name, aliases=[], category=None, is_sold_out=False)
+
+    def test_plural_and_fillers_match_menu_name(self):
+        result = MenuResolver.resolve("unos taco pastor", [self.product(1, "Tacos de pastor")])
+        self.assertEqual(result["status"], "exact_match")
+
+    def test_different_product_is_not_matched(self):
+        result = MenuResolver.resolve("tacos de asada", [self.product(1, "Tacos de pastor")])
+        self.assertNotEqual(result["status"], "exact_match")
+
+
+class LineNotesTests(unittest.TestCase):
+    def test_notes_are_trimmed_and_limited(self):
+        self.assertEqual(OrderTools._line_notes("  salsa   aparte "), "salsa aparte")
+        self.assertIsNone(OrderTools._line_notes("   "))
+        self.assertEqual(len(OrderTools._line_notes("x" * 500)), 200)
 
 
 class RequiredModifierTests(unittest.TestCase):

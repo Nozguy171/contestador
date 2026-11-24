@@ -49,7 +49,7 @@ VOICE_FUNCTION_DECLARATIONS: list[dict[str, Any]] = [
     },
     {
         "name": "get_item_options",
-        "description": "Obtiene precio, disponibilidad y modificadores vigentes de un producto.",
+        "description": "Vuelve a consultar precio, disponibilidad y modificadores de un producto. search_menu ya devuelve esos datos; úsala sólo si necesitas refrescarlos.",
         "parameters": {
             "type": "object",
             "properties": {"id": {"type": "integer", "description": "ID del producto."}},
@@ -72,6 +72,10 @@ VOICE_FUNCTION_DECLARATIONS: list[dict[str, Any]] = [
                     "type": "array",
                     "items": {"type": "integer"},
                     "description": "IDs de modificadores confirmados; usa una lista vacía si no hay.",
+                },
+                "notes": {
+                    "type": "string",
+                    "description": "Indicación libre de esta línea que no exista como modificador (ej. 'salsa aparte', 'poca cebolla'). Omite si no hay.",
                 },
             },
             "required": ["id", "qty", "modifiers"],
@@ -120,6 +124,7 @@ VOICE_FUNCTION_DECLARATIONS: list[dict[str, Any]] = [
                 "line_id": {"type": "string", "description": "line_id devuelto por get_cart."},
                 "qty": {"type": "integer", "minimum": 1, "maximum": 99, "description": "Cantidad final deseada."},
                 "modifiers": {"type": "array", "items": {"type": "integer"}, "description": "IDs finales de modificadores; si no se envía, conserva los actuales."},
+                "notes": {"type": "string", "description": "Nota final de la línea; cadena vacía la borra; si no se envía, conserva la actual."},
             },
             "required": ["line_id", "qty"],
         },
@@ -240,6 +245,11 @@ def _product_payload(product: Product) -> dict[str, Any]:
         "price": _money(product.price),
         "is_sold_out": product.is_sold_out,
         "category": product.category.name if product.category else None,
+        "includes": [
+            item.name
+            for item in sorted(product.modifiers, key=lambda row: (row.sort_order, row.id))
+            if item.is_active and item.action == "remove"
+        ],
         "modifiers": [
             {
                 "id": item.id,
@@ -263,9 +273,26 @@ class MenuResolver:
         text = "".join(char for char in text if not unicodedata.combining(char))
         return " ".join("".join(char if char.isalnum() else " " for char in text).split())
 
+    STOPWORDS = {"de", "del", "la", "las", "el", "los", "con", "y", "un", "una", "unos", "unas", "al"}
+
+    @classmethod
+    def loose(cls, value: Any) -> str:
+        # "unos tacos de pastor" and "taco pastor" compare equal: drop fillers and plural endings.
+        words = []
+        for word in cls.normalize(value).split():
+            if word in cls.STOPWORDS:
+                continue
+            if len(word) > 4 and word.endswith("es") and word[-3] not in "aeiou":
+                word = word[:-2]
+            elif len(word) > 3 and word.endswith("s"):
+                word = word[:-1]
+            words.append(word)
+        return " ".join(words)
+
     @classmethod
     def resolve(cls, query: str, products: list[Product]) -> dict[str, Any]:
         normalized_query = cls.normalize(query)
+        loose_query = cls.loose(query)
         if not normalized_query:
             return {"status": "not_found", "candidates": []}
 
@@ -278,10 +305,14 @@ class MenuResolver:
                 normalized_name = cls.normalize(name)
                 if not normalized_name:
                     continue
-                score = (
-                    1.0 if normalized_query == normalized_name
-                    else SequenceMatcher(None, normalized_query, normalized_name).ratio()
-                )
+                loose_name = cls.loose(name)
+                if normalized_query == normalized_name or (loose_query and loose_query == loose_name):
+                    score = 1.0
+                else:
+                    score = max(
+                        SequenceMatcher(None, normalized_query, normalized_name).ratio(),
+                        SequenceMatcher(None, loose_query, loose_name).ratio() if loose_query and loose_name else 0.0,
+                    )
                 if score > best[1]:
                     best = (product, score, "exact" if score == 1.0 else kind)
             if best[1] >= 0.78:
@@ -460,6 +491,12 @@ class OrderTools:
         page_size = 12
         total = products.count()
         rows = products.order_by(Product.name, Product.id).offset((page - 1) * page_size).limit(page_size).all()
+        if query and not rows and category_id is None:
+            # Spoken names rarely match the menu text exactly ("taco pastor" vs "Tacos de pastor").
+            active = Product.query.filter_by(business_id=self.session.tenant_id, is_active=True).all()
+            by_id = {item.id: item for item in active}
+            rows = [by_id[row["id"]] for row in MenuResolver.resolve(query, active)["candidates"]]
+            total = len(rows)
         items = [_product_payload(item) for item in rows]
         return {
             "ok": True,
@@ -474,8 +511,6 @@ class OrderTools:
         }
 
     def _resolve_menu_item(self, args: dict[str, Any]) -> dict[str, Any]:
-        if not (self.business.settings and self.business.settings.voice_menu_v2_enabled):
-            raise OrderValidationError("La resolución de alias del menú todavía no está habilitada.")
         query = str(args.get("query") or "").strip()[:120]
         if not query:
             raise OrderValidationError("Falta el nombre del producto.")
@@ -604,8 +639,13 @@ class OrderTools:
         modifier_total = sum((Decimal(item["price"]) for item in modifiers), Decimal("0.00"))
         return canonical_ids, modifiers, modifier_total
 
+    @staticmethod
+    def _line_notes(raw: Any) -> str | None:
+        return " ".join(str(raw or "").split())[:200] or None
+
     def _add_to_cart(self, args: dict[str, Any]) -> dict[str, Any]:
         product = self._product(args.get("id"))
+        notes = self._line_notes(args.get("notes"))
         try:
             quantity = int(args.get("qty"))
         except (TypeError, ValueError) as exc:
@@ -620,6 +660,7 @@ class OrderTools:
                 for item in self.session.cart
                 if item.get("product_id") == product.id
                 and set(item.get("modifier_ids", [])) == set(modifier_ids)
+                and item.get("notes") == notes
             ),
             None,
         )
@@ -639,6 +680,7 @@ class OrderTools:
                 "unit_price": _money(product.price),
                 "modifier_ids": modifier_ids,
                 "modifiers": modifiers,
+                "notes": notes,
                 "line_total": _money((product.price + modifier_total) * quantity),
             }
             self.session.cart.append(line)
@@ -668,6 +710,7 @@ class OrderTools:
             "unit_price": _money(product.price),
             "modifier_ids": modifier_ids,
             "modifiers": modifiers,
+            "notes": self._line_notes(args["notes"]) if "notes" in args else line.get("notes"),
             "line_total": _money((product.price + modifier_total) * quantity),
         })
         self.session.cart_changed()
