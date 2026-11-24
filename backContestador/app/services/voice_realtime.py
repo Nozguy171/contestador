@@ -17,7 +17,7 @@ from app.services.audio_bridge import AudioBridge
 from app.services.customers import get_or_create_customer
 from app.services.gemini_live import GeminiLiveProvider
 from app.services.twilio_voice import TwilioVoiceAdapter
-from app.services.voice_runtime import VoiceRuntimeConfig, build_gemini_system_prompt
+from app.services.voice_runtime import VoiceRuntimeConfig, build_adaptation_phrases, build_gemini_system_prompt
 from app.services.voice_tools import OrderTools, VOICE_FUNCTION_DECLARATIONS, record_voice_tool_call
 from app.utils.phone import normalize_phone_number
 
@@ -34,14 +34,17 @@ class InboundAudioFrame:
 
 
 def _join_transcript_pieces(pieces: list[str]) -> str:
+    # Gemini streams transcripts as raw fragments that carry their own spacing
+    # (" por", "lla", "mar"); concatenate as-is so words are not split.
     current = ""
     for raw_piece in pieces:
-        piece = " ".join(str(raw_piece or "").split())
+        piece = str(raw_piece or "")
         if not piece:
             continue
-        separator = "" if piece[0] in ".,!?;:%)]}" or current.endswith(("¿", "¡", "(", "[", "{", '"')) else " "
-        current += separator + piece
-    return current
+        if current and not current[-1].isspace() and not piece[0].isspace() and current[-1] in ".,!?;:" and piece[0].isalnum():
+            current += " "
+        current += piece
+    return " ".join(current.split())
 
 
 def get_or_create_call_log(
@@ -283,6 +286,7 @@ class TwilioGeminiBridge:
                     runtime=self.runtime,
                     system_prompt=system_prompt,
                     function_declarations=VOICE_FUNCTION_DECLARATIONS,
+                    adaptation_phrases=build_adaptation_phrases(self.business),
                 )
                 tools = OrderTools(
                     session=self.session,
@@ -601,12 +605,10 @@ class TwilioGeminiBridge:
         await gemini_session.send_tool_response(function_responses=function_responses)
 
     def _flush_customer_transcript(self) -> None:
-        for raw_text in self._input_transcript_events:
-            customer_text = " ".join(str(raw_text or "").split()).strip()
-            if customer_text:
-                # Every final provider event stays visible, including repeated
-                # words or identical events; no overlap heuristic deletes them.
-                self._conversation_lines.append(f"Cliente: {customer_text}")
+        # One line per caller turn; every fragment is kept, none is deduplicated.
+        customer_text = _join_transcript_pieces(self._input_transcript_events)
+        if customer_text:
+            self._conversation_lines.append(f"Cliente: {customer_text}")
         self._input_transcript_events = []
 
     def _build_call_summary(self) -> str | None:

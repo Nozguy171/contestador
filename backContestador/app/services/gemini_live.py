@@ -26,11 +26,13 @@ class GeminiLiveProvider:
         runtime: VoiceRuntimeConfig,
         system_prompt: str,
         function_declarations: list[dict[str, Any]],
+        adaptation_phrases: list[str] | None = None,
     ) -> None:
         self.runtime = runtime
         self.system_prompt = system_prompt
         self.function_declarations = function_declarations
         self.resumption_handle: str | None = None
+        self.adaptation_phrases = list(adaptation_phrases or [])
 
     def _config(self) -> dict[str, Any]:
         config: dict[str, Any] = {
@@ -42,7 +44,11 @@ class GeminiLiveProvider:
                     "prebuilt_voice_config": {"voice_name": self.runtime.gemini_voice_name}
                 },
             },
-            "input_audio_transcription": {},
+            # Without a language hint the phone ASR drifts into other languages on noisy audio.
+            "input_audio_transcription": {
+                "language_hints": {"language_codes": [self.runtime.gemini_language_code]},
+                **({"adaptation_phrases": self.adaptation_phrases} if self.adaptation_phrases else {}),
+            },
             "output_audio_transcription": {},
             "realtime_input_config": {
                 "automatic_activity_detection": {
