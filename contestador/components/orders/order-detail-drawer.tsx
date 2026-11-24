@@ -157,6 +157,9 @@ export function OrderDetailDrawer({ order, open, onOpenChange, onStatusChange, i
                           {item.modifiers.join(", ")}
                         </p>
                       ) : null}
+                      {item.notes ? (
+                        <p className="mt-0.5 text-xs font-medium text-amber-700">Nota: {item.notes}</p>
+                      ) : null}
                     </div>
                     <span className="shrink-0 text-sm font-medium">
                       {formatCurrency(item.price * item.quantity)}

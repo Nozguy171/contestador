@@ -685,10 +685,26 @@ export default function LogsPage() {
                         </CardTitle>
                       </CardHeader>
                       <CardContent className="pt-0">
-                        <div className="rounded-lg bg-secondary/30 p-4">
-                          <pre className="whitespace-pre-wrap break-words font-mono text-sm text-muted-foreground [overflow-wrap:anywhere]">
-                            {selectedLog.transcript}
-                          </pre>
+                        <div className="flex flex-col gap-2">
+                          {selectedLog.transcript.split("\n").filter((line) => line.trim()).map((line, index) => {
+                            const match = line.match(/^(Cliente|Asistente(?: \(interrumpido\))?):\s*(.*)$/)
+                            const isCaller = match?.[1] === "Cliente"
+                            const interrupted = match?.[1]?.includes("interrumpido")
+                            return (
+                              <div key={index} className={`flex ${isCaller ? "justify-end" : "justify-start"}`}>
+                                <div
+                                  className={`max-w-[85%] rounded-2xl px-3 py-2 text-sm [overflow-wrap:anywhere] ${
+                                    isCaller
+                                      ? "rounded-br-sm bg-primary text-primary-foreground"
+                                      : "rounded-bl-sm bg-secondary text-foreground"
+                                  } ${interrupted ? "opacity-60" : ""}`}
+                                >
+                                  {match ? match[2] : line}
+                                  {interrupted ? <span className="ml-1 text-xs italic">(interrumpido)</span> : null}
+                                </div>
+                              </div>
+                            )
+                          })}
                         </div>
                       </CardContent>
                     </Card>

@@ -22,7 +22,7 @@ import {
 import { Textarea } from "@/components/ui/textarea"
 import type { Category, InventoryItem, Product } from "@/lib/types"
 import { uploadImage } from "@/lib/api"
-import { Boxes, ImagePlus, Plus, Trash2 } from "lucide-react"
+import { Boxes, ImagePlus, Plus, Trash2, X } from "lucide-react"
 
 interface ProductFormDialogProps {
   open: boolean
@@ -57,6 +57,19 @@ export function ProductFormDialog({
     aliases: [],
   })
   const [isSubmitting, setIsSubmitting] = useState(false)
+  const [includesDraft, setIncludesDraft] = useState("")
+
+  const addIncludes = (raw: string) => {
+    const current = formData.modifiers ?? []
+    const known = new Set(current.filter((row) => row.action === "remove").map((row) => row.name.trim().toLowerCase()))
+    const added = raw
+      .split(",")
+      .map((name) => name.trim())
+      .filter((name) => name && !known.has(name.toLowerCase()) && known.add(name.toLowerCase()))
+      .map((name) => ({ id: crypto.randomUUID(), name, price: 0, groupName: "Lleva", action: "remove" as const, isRequired: false }))
+    setIncludesDraft("")
+    if (added.length) setFormData({ ...formData, modifiers: [...current, ...added] })
+  }
   const [newCategoryName, setNewCategoryName] = useState("")
   const [isCreatingCategory, setIsCreatingCategory] = useState(false)
   const [categoryError, setCategoryError] = useState("")
@@ -283,11 +296,49 @@ export function ProductFormDialog({
                 </div>
 
                 <div className="rounded-2xl border border-border bg-card p-4 sm:p-5">
+                  <Label htmlFor="product-includes" className="text-sm font-semibold">¿Qué lleva?</Label>
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    {(formData.modifiers ?? []).filter((row) => row.action === "remove").map((row) => (
+                      <span key={row.id} className="inline-flex items-center gap-1 rounded-full bg-secondary px-3 py-1 text-sm">
+                        {row.name}
+                        <button
+                          type="button"
+                          className="rounded-full p-0.5 text-muted-foreground hover:text-destructive"
+                          onClick={() =>
+                            setFormData({
+                              ...formData,
+                              modifiers: (formData.modifiers ?? []).filter((item) => item.id !== row.id),
+                            })
+                          }
+                        >
+                          <X className="h-3.5 w-3.5" />
+                          <span className="sr-only">Quitar {row.name}</span>
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                  <Input
+                    id="product-includes"
+                    className="mt-3 rounded-xl"
+                    value={includesDraft}
+                    placeholder="Cebolla, cilantro, salsa verde"
+                    onChange={(event) => setIncludesDraft(event.target.value)}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter" || event.key === ",") {
+                        event.preventDefault()
+                        addIncludes(includesDraft)
+                      }
+                    }}
+                    onBlur={() => addIncludes(includesDraft)}
+                  />
+                </div>
+
+                <div className="rounded-2xl border border-border bg-card p-4 sm:p-5">
                   <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                     <div>
                       <h3 className="text-sm font-semibold text-foreground">Personalizaciones</h3>
                       <p className="mt-1 text-xs text-muted-foreground">
-                        Agrupa opciones para elegir, agregar o quitar ingredientes. Las mismas opciones se usan en voz y POS.
+                        Opciones para elegir (carne, tamaño) o extras con costo.
                       </p>
                     </div>
                     <Button
@@ -318,7 +369,7 @@ export function ProductFormDialog({
                   </div>
 
                   <div className="space-y-3">
-                    {(formData.modifiers ?? []).map((modifier, index) => (
+                    {(formData.modifiers ?? []).map((modifier, index) => modifier.action === "remove" ? null : (
                       <div key={modifier.id} className="grid gap-3 rounded-xl border border-border p-3 sm:grid-cols-2 xl:grid-cols-[minmax(150px,0.8fr)_150px_minmax(160px,1fr)_110px_auto] xl:items-end">
                         <div className="space-y-2">
                           <Label htmlFor={`modifier-group-${modifier.id}`}>Grupo</Label>
@@ -359,12 +410,11 @@ export function ProductFormDialog({
                           <Select
                             value={modifier.action}
                             onValueChange={(value) => {
-                              const action = value as "choice" | "add" | "remove"
+                              const action = value as "choice" | "add"
                               const modifiers = [...(formData.modifiers ?? [])]
                               modifiers[index] = {
                                 ...modifier,
                                 action,
-                                price: action === "remove" ? 0 : modifier.price,
                               }
                               setFormData({ ...formData, modifiers })
                             }}
@@ -375,7 +425,6 @@ export function ProductFormDialog({
                             <SelectContent>
                               <SelectItem value="choice">Elegir</SelectItem>
                               <SelectItem value="add">Agregar</SelectItem>
-                              <SelectItem value="remove">Quitar</SelectItem>
                             </SelectContent>
                           </Select>
                         </div>
@@ -401,7 +450,6 @@ export function ProductFormDialog({
                             min="0"
                             step="0.01"
                             value={modifier.price}
-                            disabled={modifier.action === "remove"}
                             onChange={(event) => {
                               const modifiers = [...(formData.modifiers ?? [])]
                               modifiers[index] = {
@@ -429,7 +477,7 @@ export function ProductFormDialog({
                         </Button>
                       </div>
                     ))}
-                    {(formData.modifiers ?? []).length === 0 ? (
+                    {(formData.modifiers ?? []).every((row) => row.action === "remove") ? (
                       <p className="rounded-xl bg-secondary/40 p-3 text-xs text-muted-foreground">
                         Este producto no tiene personalizaciones.
                       </p>
