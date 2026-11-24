@@ -1,12 +1,12 @@
 "use client"
 
-import { FormEvent, useState } from "react"
+import { FormEvent, useEffect, useState } from "react"
 import { Loader2, Plus } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { createAdminBusiness } from "@/lib/api"
+import { createAdminBusiness, getAdminSettings } from "@/lib/api"
 import { SetupLinkDialog, type SetupLink } from "./setup-link-dialog"
 
 const EMPTY = { business_name: "", owner_name: "", owner_email: "", twilio_phone_number: "", base_mxn: "", markup: "" }
@@ -21,6 +21,18 @@ export function NewBusinessDialog({ onCreated }: { onCreated: () => void }) {
   const [error, setError] = useState("")
   const [saving, setSaving] = useState(false)
   const [link, setLink] = useState<SetupLink | null>(null)
+  const [defaults, setDefaults] = useState<{ base: string; markup: string } | null>(null)
+
+  useEffect(() => {
+    getAdminSettings()
+      .then((settings) => setDefaults({ base: String(settings.base_mxn), markup: String(settings.markup) }))
+      .catch(() => undefined)
+  }, [])
+
+  // The price starts filled with the global default; only a changed value becomes a custom price.
+  useEffect(() => {
+    if (open && defaults) setForm((current) => ({ ...current, base_mxn: current.base_mxn || defaults.base, markup: current.markup || defaults.markup }))
+  }, [open, defaults])
 
   function field(key: keyof typeof EMPTY) {
     return { value: form[key], onChange: (event: React.ChangeEvent<HTMLInputElement>) => setForm({ ...form, [key]: event.target.value }) }
@@ -33,8 +45,8 @@ export function NewBusinessDialog({ onCreated }: { onCreated: () => void }) {
       setError("Completa nombre del negocio, dueño y correo.")
       return
     }
-    const base = optionalNumber(form.base_mxn)
-    const markup = optionalNumber(form.markup)
+    const base = form.base_mxn === defaults?.base ? null : optionalNumber(form.base_mxn)
+    const markup = form.markup === defaults?.markup ? null : optionalNumber(form.markup)
     if ((base !== null && (!Number.isFinite(base) || base < 0)) || (markup !== null && (!Number.isFinite(markup) || markup <= 0))) {
       setError("Revisa el precio.")
       return
@@ -91,11 +103,11 @@ export function NewBusinessDialog({ onCreated }: { onCreated: () => void }) {
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1.5">
                 <Label htmlFor="nb-base">Base mensual</Label>
-                <Input id="nb-base" type="number" inputMode="decimal" min={0} step="any" placeholder="Predeterminado" className="h-11 rounded-xl tabular-nums" {...field("base_mxn")} />
+                <Input id="nb-base" type="number" inputMode="decimal" min={0} step="any" className="h-11 rounded-xl tabular-nums" {...field("base_mxn")} />
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="nb-markup">Multiplicador</Label>
-                <Input id="nb-markup" type="number" inputMode="decimal" min={0} step="any" placeholder="Predeterminado" className="h-11 rounded-xl tabular-nums" {...field("markup")} />
+                <Input id="nb-markup" type="number" inputMode="decimal" min={0} step="any" className="h-11 rounded-xl tabular-nums" {...field("markup")} />
               </div>
             </div>
             {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}

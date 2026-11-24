@@ -58,6 +58,9 @@ def _business_row(business, calls, revenue: dict[int, float]) -> tuple[dict, lis
         "pricing": pricing_payload(pricing),
         "stats": stats,
         "order_revenue_mxn": round(revenue.get(business.id, 0.0), 2),
+        "last_call_at": serialize_value(
+            db.session.query(func.max(CallLog.start_time)).filter(CallLog.business_id == business.id).scalar()
+        ),
     }
     return row, daily
 
@@ -95,6 +98,7 @@ def get_settings():
             "base_mxn": float(config["BILLING_BASE_MXN"]),
             "markup": float(config["BILLING_MARKUP"]),
             "usd_mxn": float(config["BILLING_USD_MXN"]),
+            "est_cost_per_min_usd": float(config["VOICE_EST_COST_PER_MIN_USD"]),
             "contact": platform_contact(),
         }
     )
@@ -116,10 +120,18 @@ def list_businesses():
     revenue = _order_revenue(start, end)
 
     rows = [_business_row(b, by_business[b.id], revenue)[0] for b in Business.query.order_by(Business.name).all()]
-    totals = {"businesses": len(rows), "calls": 0, "minutes": 0.0, "provider_mxn": 0.0, "charge_mxn": 0.0, "margin_mxn": 0.0}
+    totals = {
+        "businesses": len(rows), "active": 0, "blocked": 0, "calls": 0, "minutes": 0.0, "orders": 0,
+        "order_revenue_mxn": 0.0, "base_mxn": 0.0, "usage_mxn": 0.0,
+        "provider_mxn": 0.0, "charge_mxn": 0.0, "margin_mxn": 0.0,
+    }
     for row in rows:
-        for key in ("calls", "minutes", "provider_mxn", "charge_mxn", "margin_mxn"):
+        for key in ("calls", "minutes", "orders", "usage_mxn", "provider_mxn", "charge_mxn", "margin_mxn"):
             totals[key] += row["stats"][key]
+        totals["order_revenue_mxn"] += row["order_revenue_mxn"]
+        totals["blocked" if row["is_blocked"] else "active"] += 1
+        if not row["is_blocked"]:
+            totals["base_mxn"] += row["pricing"]["base_mxn"]
     totals = {key: round(value, 2) if isinstance(value, float) else value for key, value in totals.items()}
     return success({"month": month, "totals": totals, "businesses": rows})
 

@@ -1706,6 +1706,7 @@ export interface AdminSettings {
   base_mxn: number
   markup: number
   usd_mxn: number
+  est_cost_per_min_usd: number
   contact: BlockedContact
 }
 
@@ -1722,6 +1723,8 @@ export interface AdminBusinessStats {
   margin_mxn: number
   margin_pct: number
   cost_per_call_mxn: number
+  avg_minutes: number
+  cost_per_minute_usd: number
   calls_without_cost: number
 }
 
@@ -1736,11 +1739,25 @@ export interface AdminBusiness {
   pricing: { base_mxn: number; markup: number; uses_default: boolean }
   stats: AdminBusinessStats
   order_revenue_mxn: number
+  last_call_at: string | null
 }
 
 export interface AdminBusinessList {
   month: string
-  totals: { businesses: number; calls: number; minutes: number; provider_mxn: number; charge_mxn: number; margin_mxn: number }
+  totals: {
+    businesses: number
+    active: number
+    blocked: number
+    calls: number
+    minutes: number
+    orders: number
+    order_revenue_mxn: number
+    base_mxn: number
+    usage_mxn: number
+    provider_mxn: number
+    charge_mxn: number
+    margin_mxn: number
+  }
   businesses: AdminBusiness[]
 }
 

@@ -91,6 +91,8 @@ def summarize_calls(calls, pricing: dict, usd_mxn) -> dict:
         "margin_mxn": _money(margin_mxn),
         "margin_pct": _money(margin_mxn / charge_mxn * 100, "0.1") if charge_mxn else 0.0,
         "cost_per_call_mxn": _money(provider_mxn / count) if count else 0.0,
+        "avg_minutes": round(seconds / 60 / count, 2) if count else 0.0,
+        "cost_per_minute_usd": _money(provider_usd / (Decimal(seconds) / 60), "0.0001") if seconds else 0.0,
         "calls_without_cost": pending,
         "daily": [
             {

@@ -30,6 +30,11 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
 
     const admin = isPlatformAdmin()
     const business = getStoredCurrentBusiness()
+    // Platform admins without a business of their own belong in /admin, not in a business dashboard.
+    if (admin && !business) {
+      router.replace("/admin")
+      return
+    }
     if (!admin && business?.is_blocked) {
       setBlocked({ message: business.blocked_message ?? null, contact: business.blocked_contact ?? null })
     }

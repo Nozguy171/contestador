@@ -1,5 +1,7 @@
 "use client"
 
+import { Simulator } from "@/components/admin/simulator"
+
 import { FormEvent, Suspense, useCallback, useEffect, useMemo, useState } from "react"
 import Link from "next/link"
 import { useSearchParams } from "next/navigation"
@@ -20,7 +22,6 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { Slider } from "@/components/ui/slider"
 import { Switch } from "@/components/ui/switch"
 import { Textarea } from "@/components/ui/textarea"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
@@ -163,82 +164,9 @@ function PricingEditor({ business, settings, onSaved }: { business: AdminBusines
   )
 }
 
-function SimRow({ label, current, simulated, money = true, invert = false }: { label: string; current: number; simulated: number; money?: boolean; invert?: boolean }) {
-  const delta = simulated - current
-  const format = (value: number) => (money ? mxn.format(value) : pct.format(value))
-  const sign = delta > 0 ? "+" : ""
+function HistorySection({ business }: { business: AdminBusinessDetail }) {
   return (
-    <div className="grid grid-cols-[1fr_auto_auto] items-baseline gap-3 py-2">
-      <dt className="text-sm text-muted-foreground">{label}</dt>
-      <dd className="text-right text-sm text-muted-foreground tabular-nums">{format(current)}</dd>
-      <dd className="min-w-28 text-right">
-        <span className="block font-semibold tabular-nums">{format(simulated)}</span>
-        {Math.abs(delta) > 0.0049 ? (
-          <span className={cn("text-xs font-medium tabular-nums", delta > 0 !== invert ? "text-success" : "text-destructive")}>
-            {sign}{money ? mxn.format(delta) : `${(delta * 100).toFixed(1)} pts`}
-          </span>
-        ) : null}
-      </dd>
-    </div>
-  )
-}
-
-function Simulator({ business }: { business: AdminBusinessDetail }) {
-  const [base, setBase] = useState(business.pricing.base_mxn)
-  const [markup, setMarkup] = useState(business.pricing.markup)
-  const [volume, setVolume] = useState(1)
-
-  useEffect(() => {
-    setBase(business.pricing.base_mxn)
-    setMarkup(business.pricing.markup)
-    setVolume(1)
-  }, [business.pricing.base_mxn, business.pricing.markup])
-
-  const { stats } = business
-  const cost = stats.provider_mxn * volume
-  const charge = base + cost * markup
-  const margin = charge - cost
-  const baseMax = Math.max(3000, Math.ceil((business.pricing.base_mxn * 2) / 100) * 100)
-
-  return (
-    <Section title="Simulador">
-      <div className="space-y-5">
-        <div className="space-y-2">
-          <div className="flex items-center justify-between text-sm">
-            <Label htmlFor="sim-base">Base</Label>
-            <span className="font-medium tabular-nums">{mxn.format(base)}</span>
-          </div>
-          <Slider id="sim-base" aria-label="Base" min={0} max={baseMax} step={50} value={[base]} onValueChange={([value]) => setBase(value)} />
-        </div>
-        <div className="space-y-2">
-          <div className="flex items-center justify-between text-sm">
-            <Label htmlFor="sim-markup">Multiplicador</Label>
-            <span className="font-medium tabular-nums">×{markup.toFixed(2)}</span>
-          </div>
-          <Slider id="sim-markup" aria-label="Multiplicador" min={1} max={6} step={0.05} value={[markup]} onValueChange={([value]) => setMarkup(value)} />
-        </div>
-        <div className="space-y-2">
-          <div className="flex items-center justify-between text-sm">
-            <Label htmlFor="sim-volume">Llamadas ×</Label>
-            <span className="font-medium tabular-nums">×{volume.toFixed(1)} · {Math.round(stats.calls * volume)}</span>
-          </div>
-          <Slider id="sim-volume" aria-label="Llamadas" min={0.5} max={5} step={0.1} value={[volume]} onValueChange={([value]) => setVolume(value)} />
-        </div>
-
-        <div>
-          <div className="grid grid-cols-[1fr_auto_auto] gap-3 border-b border-border pb-2 text-xs text-muted-foreground">
-            <span />
-            <span className="text-right">Actual</span>
-            <span className="min-w-28 text-right">Simulado</span>
-          </div>
-          <dl className="divide-y divide-border">
-            <SimRow label="Cobro" current={stats.charge_mxn} simulated={charge} />
-            <SimRow label="Costo" current={stats.provider_mxn} simulated={cost} invert />
-            <SimRow label="Margen" current={stats.margin_mxn} simulated={margin} />
-            <SimRow label="Margen %" current={ratio(stats.margin_mxn, stats.charge_mxn)} simulated={ratio(margin, charge)} money={false} />
-          </dl>
-        </div>
-
+    <Section title="Últimos 6 meses">
         {business.history.length ? (
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
@@ -265,7 +193,6 @@ function Simulator({ business }: { business: AdminBusinessDetail }) {
             </table>
           </div>
         ) : null}
-      </div>
     </Section>
   )
 }
@@ -635,7 +562,25 @@ function BusinessDetail() {
               <PricingEditor business={business} settings={settings} onSaved={load} />
               <BlockSection business={business} onChanged={load} />
             </div>
-            <Simulator business={business} />
+            <div className="space-y-6">
+              {settings ? (
+                <Simulator
+                  key={`${business.id}-${month}`}
+                  initial={{
+                    businesses: 1,
+                    // Fewer than 20 calls is not a usable sample; project a typical month instead.
+                    calls: business.stats.calls >= 20 ? business.stats.calls : 300,
+                    minutes: business.stats.calls >= 20 ? business.stats.avg_minutes : 2,
+                    costPerMinUsd: business.stats.calls >= 20 && business.stats.cost_per_minute_usd ? business.stats.cost_per_minute_usd : settings.est_cost_per_min_usd,
+                    base: business.pricing.base_mxn,
+                    markup: business.pricing.markup,
+                  }}
+                  current={{ base: business.pricing.base_mxn, markup: business.pricing.markup }}
+                  usdMxn={settings.usd_mxn}
+                />
+              ) : null}
+              <HistorySection business={business} />
+            </div>
           </div>
 
           <UsersSection businessId={business.id} users={business.users} onChanged={load} />

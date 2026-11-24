@@ -35,6 +35,8 @@ class Config:
     BILLING_BASE_MXN = float(os.getenv("BILLING_BASE_MXN", "500"))
     BILLING_MARKUP = float(os.getenv("BILLING_MARKUP", "1.5"))
     BILLING_USD_MXN = float(os.getenv("BILLING_USD_MXN", "18.5"))
+    # Twilio inbound + Media Streams + Gemini Live audio, rough USD per call minute for projections.
+    VOICE_EST_COST_PER_MIN_USD = float(os.getenv("VOICE_EST_COST_PER_MIN_USD", "0.035"))
     PLATFORM_ADMIN_EMAILS = [item.strip().lower() for item in os.getenv("PLATFORM_ADMIN_EMAILS", "").split(",") if item.strip()]
     PLATFORM_CONTACT_NAME = os.getenv("PLATFORM_CONTACT_NAME", "Bryan")
     PLATFORM_CONTACT_PHONE = os.getenv("PLATFORM_CONTACT_PHONE", "+52 686 156 0222")
