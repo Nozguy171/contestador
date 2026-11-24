@@ -25,6 +25,15 @@ class Config:
     GEMINI_HTTP_API_VERSION = os.getenv("GEMINI_HTTP_API_VERSION", "v1beta")
     GEMINI_VOICE_NAME = os.getenv("GEMINI_VOICE_NAME", "Aoede")
     GEMINI_LANGUAGE_CODE = os.getenv("GEMINI_LANGUAGE_CODE", "es-MX")
+    # USD per 1M tokens, Gemini Live paid tier list price.
+    GEMINI_PRICE_AUDIO_IN = float(os.getenv("GEMINI_PRICE_AUDIO_IN", "3.00"))
+    GEMINI_PRICE_TEXT_IN = float(os.getenv("GEMINI_PRICE_TEXT_IN", "0.75"))
+    GEMINI_PRICE_AUDIO_OUT = float(os.getenv("GEMINI_PRICE_AUDIO_OUT", "12.00"))
+    GEMINI_PRICE_TEXT_OUT = float(os.getenv("GEMINI_PRICE_TEXT_OUT", "4.50"))
+    BILLING_BASE_MXN = float(os.getenv("BILLING_BASE_MXN", "500"))
+    BILLING_MARKUP = float(os.getenv("BILLING_MARKUP", "1.5"))
+    BILLING_USD_MXN = float(os.getenv("BILLING_USD_MXN", "18.5"))
+    PLATFORM_ADMIN_EMAILS = [item.strip().lower() for item in os.getenv("PLATFORM_ADMIN_EMAILS", "").split(",") if item.strip()]
     VOICE_WEBHOOK_PATH = os.getenv("VOICE_WEBHOOK_PATH", "/voice/incoming")
     VOICE_STREAM_PATH = os.getenv("VOICE_STREAM_PATH", "/api/v1/voice/twilio/media-stream")
     VOICE_STATUS_PATH = os.getenv("VOICE_STATUS_PATH", "/api/v1/voice/twilio/status")

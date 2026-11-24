@@ -1639,3 +1639,30 @@ export async function updateMenuRule(ruleId: string | number, payload: {
     config: response.data.config,
   }
 }
+
+export interface UsageSummary {
+  month: string
+  calls: number
+  minutes: number
+  orders: number
+  calls_without_cost: number
+  base_mxn: number
+  usage_mxn: number
+  total_mxn: number
+  daily: Array<{ date: string; calls: number; minutes: number; charge_mxn: number }>
+  internal?: {
+    gemini_usd: number
+    twilio_usd: number
+    provider_usd: number
+    provider_mxn: number
+    margin_mxn: number
+    usd_mxn: number
+    markup: number
+  }
+}
+
+export async function getUsage(month?: string) {
+  const query = month ? `?month=${encodeURIComponent(month)}` : ""
+  const response = await apiFetch<{ data: UsageSummary }>(`/api/v1/usage${query}`, { method: "GET", auth: true })
+  return response.data
+}

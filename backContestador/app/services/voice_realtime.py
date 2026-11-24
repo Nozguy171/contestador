@@ -14,10 +14,10 @@ from app.extensions import db
 from app.models import CallLog, CallLogErrorFlag, CallLogTranscriptEvent, Order
 from app.models.enums import CallStatus
 from app.services.audio_bridge import AudioBridge
-from app.services.customers import get_or_create_customer
+from app.services.customers import customer_voice_profile, get_or_create_customer
 from app.services.gemini_live import GeminiLiveProvider
 from app.services.twilio_voice import TwilioVoiceAdapter
-from app.services.voice_runtime import VoiceRuntimeConfig, build_adaptation_phrases, build_gemini_system_prompt
+from app.services.voice_runtime import VoiceRuntimeConfig, build_adaptation_phrases, build_caller_context, build_gemini_system_prompt
 from app.services.voice_tools import OrderTools, VOICE_FUNCTION_DECLARATIONS, record_voice_tool_call
 from app.utils.phone import normalize_phone_number
 
@@ -131,6 +131,7 @@ class TwilioGeminiBridge:
         self._last_media_chunk: int | None = None
         self._last_media_timestamp: float | None = None
         self._last_media_duration_ms = 0.0
+        self._gemini_usage: dict[str, int] = {}
         self.voice_metrics = {
             "twilio_messages": 0,
             "media_frames_received": 0,
@@ -280,7 +281,8 @@ class TwilioGeminiBridge:
                 system_prompt = (
                     f"{build_gemini_system_prompt(self.business)}\n\n"
                     f"Teléfono del cliente actual: {self.session.caller_phone}. "
-                    "Estás recibiendo su audio en tiempo real. No pidas ni aceptes un identificador de negocio."
+                    "Estás recibiendo su audio en tiempo real. No pidas ni aceptes un identificador de negocio.\n\n"
+                    f"{build_caller_context(customer_voice_profile(business_id=self.business.id, phone_number=self.session.caller_phone))}"
                 )
                 provider = GeminiLiveProvider(
                     runtime=self.runtime,
@@ -538,6 +540,10 @@ class TwilioGeminiBridge:
                     self._record_error("gemini_tool_call_cancelled")
                 else:
                     self.voice_metrics["session_resumption_updates"] = self.voice_metrics.get("session_resumption_updates", 0) + 1
+            elif event.kind == "usage":
+                # Live reports usage per turn; the call total is the sum.
+                for key, value in event.details.items():
+                    self._gemini_usage[key] = self._gemini_usage.get(key, 0) + value
             elif event.kind == "turn_complete":
                 self._store_transcript_event(event.kind, details=event.details, received_at=event.received_at)
                 await self._complete_turn()
@@ -637,6 +643,25 @@ class TwilioGeminiBridge:
         if not any(item.flag == normalized for item in self.call_log.error_flags):
             self.call_log.error_flags.append(CallLogErrorFlag(flag=normalized))
 
+    def _record_gemini_cost(self) -> None:
+        usage = self._gemini_usage
+        if not usage:
+            return
+        config = self.app.config
+        in_audio = usage.get("in_audio", 0)
+        in_text = max(usage.get("in_total", 0) - in_audio, 0)
+        out_audio = usage.get("out_audio", 0)
+        out_text = max(usage.get("out_total", 0) - out_audio, 0)
+        cost = (
+            in_audio * config["GEMINI_PRICE_AUDIO_IN"]
+            + in_text * config["GEMINI_PRICE_TEXT_IN"]
+            + out_audio * config["GEMINI_PRICE_AUDIO_OUT"]
+            + out_text * config["GEMINI_PRICE_TEXT_OUT"]
+        ) / 1_000_000
+        self.call_log.gemini_input_tokens = usage.get("in_total", 0)
+        self.call_log.gemini_output_tokens = usage.get("out_total", 0)
+        self.call_log.gemini_cost_usd = round(cost, 6)
+
     def _finalize_call_log(self) -> None:
         if not self.call_log:
             return
@@ -647,6 +672,7 @@ class TwilioGeminiBridge:
             self._conversation_lines.append(f"Asistente: {assistant_text}")
         self._persist_conversation_snapshot()
         self._save_voice_metrics()
+        self._record_gemini_cost()
 
         if self.session and self.session.transfer_requested:
             self.call_log.session_state = "transferred"

@@ -137,6 +137,18 @@ class GeminiLiveProvider:
                         details={"resumable": resumable, "handle_saved": resumable},
                     )
 
+                usage = getattr(response, "usage_metadata", None)
+                if usage:
+                    details: dict[str, int] = {}
+                    for prefix, rows in (("in", usage.prompt_tokens_details), ("out", usage.response_tokens_details)):
+                        for row in rows or []:
+                            modality = str(getattr(row.modality, "value", row.modality) or "TEXT").lower()
+                            key = f"{prefix}_{'audio' if 'audio' in modality else 'text'}"
+                            details[key] = details.get(key, 0) + int(row.token_count or 0)
+                    details["in_total"] = int(usage.prompt_token_count or 0)
+                    details["out_total"] = int(usage.response_token_count or 0) + int(usage.thoughts_token_count or 0)
+                    yield GeminiLiveEvent("usage", details=details)
+
                 server_content = getattr(response, "server_content", None)
                 if not server_content:
                     continue

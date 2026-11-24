@@ -28,6 +28,10 @@ class CallLog(TimestampMixin, SerializerMixin, db.Model):
     transfer_requested = db.Column(db.Boolean, nullable=False, default=False, server_default=db.false())
     voice_metrics = db.Column(JSON_VARIANT, nullable=False, default=dict, server_default="{}")
     gemini_model = db.Column(db.String(120), nullable=True)
+    gemini_input_tokens = db.Column(db.Integer, nullable=True)
+    gemini_output_tokens = db.Column(db.Integer, nullable=True)
+    gemini_cost_usd = db.Column(db.Numeric(12, 6), nullable=True)
+    twilio_cost_usd = db.Column(db.Numeric(12, 6), nullable=True)
 
     business = db.relationship("Business", back_populates="call_logs")
     customer = db.relationship("Customer", back_populates="call_logs")
