@@ -1,6 +1,6 @@
 from functools import wraps
 
-from flask import g, request
+from flask import current_app, g, jsonify, request
 from flask_jwt_extended import get_jwt_identity, jwt_required
 
 from app.extensions import db
@@ -14,6 +14,28 @@ ROLE_RANK = {
     "admin": 40,
     "owner": 50,
 }
+
+
+DEFAULT_BLOCKED_MESSAGE = "Tu cuenta está suspendida."
+
+
+def is_platform_admin(user, config=None) -> bool:
+    config = config if config is not None else current_app.config
+    return bool(user and user.email) and user.email.strip().lower() in config.get("PLATFORM_ADMIN_EMAILS", [])
+
+
+def platform_contact() -> dict:
+    return {"name": current_app.config["PLATFORM_CONTACT_NAME"], "phone": current_app.config["PLATFORM_CONTACT_PHONE"]}
+
+
+def blocked_response(business):
+    return jsonify(
+        {
+            "message": business.blocked_message or DEFAULT_BLOCKED_MESSAGE,
+            "error": "business_blocked",
+            "contact": platform_contact(),
+        }
+    ), 423
 
 
 def _resolve_current_user():
@@ -67,6 +89,8 @@ def require_business(min_role=None):
             business = db.session.get(Business, business_id)
             if not business:
                 return error("Business not found", 404)
+            if business.is_blocked and not is_platform_admin(user):
+                return blocked_response(business)
 
             g.current_user = user
             g.current_membership = membership
@@ -76,3 +100,18 @@ def require_business(min_role=None):
         return wrapper
 
     return decorator
+
+
+def require_platform_admin(fn):
+    @jwt_required()
+    @wraps(fn)
+    def wrapper(*args, **kwargs):
+        user = _resolve_current_user()
+        if not user or not user.is_active:
+            return error("Unauthorized", 401)
+        if not is_platform_admin(user):
+            return error("Forbidden", 403)
+        g.current_user = user
+        return fn(*args, **kwargs)
+
+    return wrapper

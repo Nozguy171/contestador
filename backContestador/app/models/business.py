@@ -23,6 +23,12 @@ class Business(TimestampMixin, SerializerMixin, db.Model):
     municipality_name = db.Column(db.String(160), nullable=True)
     locality_code = db.Column(db.String(4), nullable=True)
     locality_name = db.Column(db.String(160), nullable=True)
+    # NULL pricing = use the global BILLING_* config defaults.
+    pricing_base_mxn = db.Column(db.Numeric(10, 2), nullable=True)
+    pricing_markup = db.Column(db.Numeric(6, 3), nullable=True)
+    is_blocked = db.Column(db.Boolean, nullable=False, default=False, server_default=db.false())
+    blocked_message = db.Column(db.Text, nullable=True)
+    blocked_at = db.Column(db.DateTime(timezone=True), nullable=True)
     geo_catalog_version_id = db.Column(
         db.Integer,
         db.ForeignKey("geo_catalog_versions.id", ondelete="SET NULL"),
@@ -51,6 +57,10 @@ class Business(TimestampMixin, SerializerMixin, db.Model):
         cascade="all, delete-orphan",
     )
     geo_catalog_version = db.relationship("GeoCatalogVersion")
+
+    def to_dict(self, exclude=None):
+        # Pricing is internal to the platform; only the admin API exposes it.
+        return super().to_dict(exclude=set(exclude or []) | {"pricing_base_mxn", "pricing_markup"})
 
 
 class BusinessUser(db.Model, SerializerMixin):

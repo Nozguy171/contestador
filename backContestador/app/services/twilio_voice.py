@@ -92,6 +92,13 @@ class TwilioVoiceAdapter:
         return str(response)
 
     @staticmethod
+    def blocked_twiml() -> str:
+        response = VoiceResponse()
+        response.say("Este servicio no está disponible por el momento.", language="es-MX")
+        response.hangup()
+        return str(response)
+
+    @staticmethod
     def decode_event(raw_message: str) -> dict[str, Any]:
         return json.loads(raw_message)
 

@@ -15,6 +15,8 @@ class Config:
     APP_PORT = int(os.getenv("APP_PORT", "18763"))
     REGISTER_OPEN = os.getenv("REGISTER_OPEN", "true").lower() == "true"
     PUBLIC_BASE_URL = os.getenv("PUBLIC_BASE_URL", "http://localhost:18763").rstrip("/")
+    # Where the web app lives (set-password links). Falls back to PUBLIC_BASE_URL.
+    FRONTEND_BASE_URL = os.getenv("FRONTEND_BASE_URL", "").rstrip("/")
     TWILIO_ACCOUNT_SID = os.getenv("TWILIO_ACCOUNT_SID", "")
     TWILIO_AUTH_TOKEN = os.getenv("TWILIO_AUTH_TOKEN", "")
     TWILIO_VALIDATE_SIGNATURE = os.getenv("TWILIO_VALIDATE_SIGNATURE", "false").lower() == "true"
@@ -34,6 +36,8 @@ class Config:
     BILLING_MARKUP = float(os.getenv("BILLING_MARKUP", "1.5"))
     BILLING_USD_MXN = float(os.getenv("BILLING_USD_MXN", "18.5"))
     PLATFORM_ADMIN_EMAILS = [item.strip().lower() for item in os.getenv("PLATFORM_ADMIN_EMAILS", "").split(",") if item.strip()]
+    PLATFORM_CONTACT_NAME = os.getenv("PLATFORM_CONTACT_NAME", "Bryan")
+    PLATFORM_CONTACT_PHONE = os.getenv("PLATFORM_CONTACT_PHONE", "+52 686 156 0222")
     VOICE_WEBHOOK_PATH = os.getenv("VOICE_WEBHOOK_PATH", "/voice/incoming")
     VOICE_STREAM_PATH = os.getenv("VOICE_STREAM_PATH", "/api/v1/voice/twilio/media-stream")
     VOICE_STATUS_PATH = os.getenv("VOICE_STATUS_PATH", "/api/v1/voice/twilio/status")

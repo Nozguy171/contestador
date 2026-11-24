@@ -1,3 +1,4 @@
+from app.api.admin import bp as admin_bp
 from app.api.auth import bp as auth_bp
 from app.api.bot import bp as bot_bp
 from app.api.businesses import bp as businesses_bp
@@ -16,6 +17,7 @@ from app.api.voice import bp as voice_bp, public_bp as public_voice_bp
 def register_blueprints(app):
     app.register_blueprint(health_bp)
     app.register_blueprint(auth_bp)
+    app.register_blueprint(admin_bp)
     app.register_blueprint(businesses_bp)
     app.register_blueprint(bot_bp)
     app.register_blueprint(menu_bp)

@@ -1,12 +1,13 @@
+import time
 from datetime import datetime, timezone
 
 from flask import Blueprint, current_app, g, request
 from flask_jwt_extended import create_access_token
 
 from app.extensions import db
-from app.models import Business, BusinessSetting, BusinessUser, User
-from app.models.enums import BusinessRole
-from app.utils.auth import require_auth
+from app.models import BusinessUser, User
+from app.services.accounts import create_business_with_owner, verify_setup_token
+from app.utils.auth import is_platform_admin, platform_contact, require_auth
 from app.utils.responses import error, success
 
 bp = Blueprint("auth", __name__, url_prefix="/api/v1/auth")
@@ -52,25 +53,8 @@ def register():
     db.session.add(user)
     db.session.flush()
 
-    businesses = []
-
-    business = Business(name=business_name, email=email)
-    business.settings = BusinessSetting()
-    db.session.add(business)
-    db.session.flush()
-
-    membership = BusinessUser(
-        business_id=business.id,
-        user_id=user.id,
-        role=BusinessRole.OWNER,
-    )
-    db.session.add(membership)
-    businesses.append(
-        {
-            **business.to_dict(),
-            "role": membership.role.value,
-        }
-    )
+    business, membership = create_business_with_owner(user, business_name, email)
+    businesses = [{**business.to_dict(), "role": membership.role.value}]
 
     db.session.commit()
 
@@ -96,10 +80,12 @@ def login():
     if not user or not user.is_active or not user.check_password(password):
         return error("Invalid credentials", 401)
 
+    contact = platform_contact()
     businesses = [
         {
             **membership.business.to_dict(),
             "role": membership.role.value,
+            "blocked_contact": contact,
         }
         for membership in user.memberships
     ]
@@ -107,7 +93,7 @@ def login():
     return success(
         {
             "access_token": token,
-            "user": user.to_dict(exclude=["password_hash"]),
+            "user": {**user.to_dict(exclude=["password_hash"]), "is_platform_admin": is_platform_admin(user)},
             "businesses": businesses,
         },
         "Login successful",
@@ -119,11 +105,59 @@ def login():
 def me():
     user = g.current_user
     memberships = BusinessUser.query.filter_by(user_id=user.id).all()
+    contact = platform_contact()
     businesses = [
         {
             **membership.business.to_dict(),
             "role": membership.role.value,
+            "blocked_contact": contact,
         }
         for membership in memberships
     ]
-    return success({"user": user.to_dict(exclude=["password_hash"]), "businesses": businesses})
+    return success(
+        {
+            "user": {**user.to_dict(exclude=["password_hash"]), "is_platform_admin": is_platform_admin(user)},
+            "businesses": businesses,
+        }
+    )
+
+
+# shortcut: in-process per-IP counter, resets on restart and is per worker; move to Redis if abused.
+_SETUP_ATTEMPTS: dict[str, list[float]] = {}
+_SETUP_WINDOW_SECONDS = 600
+_SETUP_MAX_ATTEMPTS = 20
+
+
+def _setup_rate_limited() -> bool:
+    now = time.monotonic()
+    key = request.remote_addr or "unknown"
+    recent = [stamp for stamp in _SETUP_ATTEMPTS.get(key, []) if now - stamp < _SETUP_WINDOW_SECONDS]
+    recent.append(now)
+    _SETUP_ATTEMPTS[key] = recent
+    return len(recent) > _SETUP_MAX_ATTEMPTS
+
+
+@bp.get("/password-setup")
+def check_password_setup():
+    if _setup_rate_limited():
+        return error("Too many attempts", 429)
+    user = verify_setup_token(request.args.get("token"))
+    if not user:
+        return error("Invalid or expired link", 400)
+    return success({"email": user.email, "name": user.name})
+
+
+@bp.post("/password-setup")
+def complete_password_setup():
+    if _setup_rate_limited():
+        return error("Too many attempts", 429)
+    data = request.get_json(silent=True) or {}
+    user = verify_setup_token(data.get("token"))
+    if not user:
+        return error("Invalid or expired link", 400)
+    password = data.get("password")
+    if not isinstance(password, str) or len(password) < 8:
+        return error("Password must contain at least 8 characters", 400)
+    user.set_password(password)
+    db.session.commit()
+    return success({"ok": True}, "Password set")

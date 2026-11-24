@@ -714,6 +714,8 @@ def inbound_twilio_call() -> Response:
         return Response("Invalid Twilio signature", status=403)
 
     business = adapter.resolve_business(form_data.get("To"))
+    if business and business.is_blocked:
+        return Response(adapter.blocked_twiml(), mimetype="text/xml")
     if (
         not business
         or (business.settings and not business.settings.voice_enabled)
