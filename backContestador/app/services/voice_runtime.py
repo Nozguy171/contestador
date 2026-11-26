@@ -340,6 +340,14 @@ def build_caller_context(profile: dict | None) -> str:
     )
 
 
+# Words people use to describe a house on the phone; generic for any Mexican city.
+REFERENCE_PHRASES = [
+    "tejabán", "tejaban de lámina", "cerco de malla", "malla ciclónica", "portón", "portón negro",
+    "barda", "zaguán", "enrejado", "reja", "cochera", "fachada", "casa de dos pisos", "esquina con",
+    "entre calles", "frente a", "a un lado de", "abarrotes", "callejón", "privada", "departamento",
+]
+
+
 def build_adaptation_phrases(business: Any, limit: int = 100) -> list[str]:
     """Words the phone ASR should expect: menu names, what they include, options, colonias."""
     phrases: list[str] = []
@@ -361,6 +369,8 @@ def build_adaptation_phrases(business: Any, limit: int = 100) -> list[str]:
         for modifier in product.modifiers or []:
             if modifier.is_active:
                 add(modifier.name)
+    for phrase in REFERENCE_PHRASES:
+        add(phrase)
     for zone in build_business_voice_context(business)["delivery_zone_coverage"]:
         for settlement in zone["settlements"]:
             add(settlement)
@@ -372,7 +382,7 @@ TONE_LABELS = {"formal": "trato de usted", "friendly": "tono amable", "casual": 
 ADDRESS_MODE_RULES = {
     "off": "- Dirección: pide calle, número, colonia y referencias, un dato por pregunta; repite cada uno. Si el número no es claro, pídelo dígito por dígito. Envía delivery_address_parts en quote_order.",
     "shadow": "- Dirección: pide calle, número, colonia y referencias, un dato por pregunta. Llama resolve_delivery_address para medir, pero cotiza con lo que dijo el cliente; nunca lo sustituyas por algo parecido.",
-    "candidate": "- Dirección: pide calle y número (y la colonia si la dice). Llama resolve_delivery_address: con un candidato léelo (\"¿Calipatria Oeste 1257?\") y tras el sí llama confirm_delivery_address; con varios, pregunta cuál o pide la colonia para distinguir. Si no aparece, pide que la repita o deletree; si responde continue_with_customer_words, sigue con lo que dijo en delivery_address_parts. Pide una referencia al final.",
+    "candidate": "- Dirección: pide calle y número (y la colonia si la dice). Llama resolve_delivery_address: con un candidato léelo (\"¿Calipatria Oeste 1257?\") y tras el sí llama confirm_delivery_address; con varios, pregunta cuál o pide la colonia para distinguir. Si no aparece, pide que la repita o deletree; si responde continue_with_customer_words, sigue con lo que dijo en delivery_address_parts. Pide una referencia al final y repítela para confirmarla (\"¿tejabán de lámina y cerco de malla?\").",
     "enforce": "- Dirección: igual que candidato, y si resolve_delivery_address no dice in_coverage no prometas entrega: ofrece recoger o transferir.",
 }
 
