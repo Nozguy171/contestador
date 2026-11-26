@@ -166,6 +166,23 @@ class RequiredModifierTests(unittest.TestCase):
         self.assertEqual(total, 10)
 
 
+class CompactPayloadTests(unittest.TestCase):
+    def test_product_payload_keeps_only_what_the_bot_uses(self):
+        from app.services.voice_tools import _product_payload
+        mod = lambda i, name, action, price="0", req=False: SimpleNamespace(id=i, name=name, action=action, price=price, is_required=req, is_active=True, sort_order=i, group_name="G")
+        product = SimpleNamespace(id=1, name="Taco", price="25", is_sold_out=False, description="largo", aliases=["x"],
+                                  modifiers=[mod(1, "Cebolla", "remove"), mod(2, "Grande", "choice", "10", True)])
+        payload = _product_payload(product)
+        self.assertEqual(payload["includes"], {"Cebolla": 1})
+        self.assertEqual(payload["options"], [{"id": 2, "label": "Grande", "group": "G", "price": "10.00", "required": True}])
+        self.assertNotIn("description", payload)
+        self.assertNotIn("aliases", payload)
+
+    def test_unknown_cart_action_is_rejected(self):
+        with self.assertRaises(OrderValidationError):
+            OrderTools.__new__(OrderTools)._cart({"action": "explode"})
+
+
 class ToolSelectionTests(unittest.TestCase):
     def names(self, **settings):
         from app.services.voice_tools import voice_function_declarations

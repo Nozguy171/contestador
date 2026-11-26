@@ -19,176 +19,79 @@ from app.services.orders import (
 from app.utils.phone import normalize_phone_number
 
 
+# Kept terse: every declaration is re-read and billed as input on each turn of the call.
 VOICE_FUNCTION_DECLARATIONS: list[dict[str, Any]] = [
-    {
-        "name": "list_menu_categories",
-        "description": "Lista las categorías activas del menú y cuántos productos tiene cada una.",
-        "parameters": {"type": "object", "properties": {}},
-    },
+    {"name": "list_menu_categories", "description": "Categorías del menú.", "parameters": {"type": "object", "properties": {}}},
     {
         "name": "search_menu",
-        "description": "Busca productos activos del menú del negocio actual. Devuelve páginas de hasta 12 productos.",
+        "description": "Busca productos (query vacío = todo). Trae precio, includes {nombre: id para quitar} y options.",
         "parameters": {
             "type": "object",
-            "properties": {
-                "query": {"type": "string", "description": "Producto, ingrediente o categoría a buscar."},
-                "category_id": {"type": "integer", "description": "Filtra una categoría obtenida con list_menu_categories."},
-                "page": {"type": "integer", "minimum": 1, "maximum": 50},
-            },
+            "properties": {"query": {"type": "string"}, "category_id": {"type": "integer"}, "page": {"type": "integer"}},
             "required": ["query"],
         },
     },
     {
         "name": "resolve_menu_item",
-        "description": "Busca nombres y alias del menú y devuelve una coincidencia clara o candidatos ambiguos. Nunca agrega al carrito.",
-        "parameters": {
-            "type": "object",
-            "properties": {"query": {"type": "string", "description": "Nombre que dijo el cliente."}},
-            "required": ["query"],
-        },
+        "description": "Candidatos para un nombre de producto dudoso.",
+        "parameters": {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]},
     },
     {
-        "name": "get_item_options",
-        "description": "Vuelve a consultar precio, disponibilidad y modificadores de un producto. search_menu ya devuelve esos datos; úsala sólo si necesitas refrescarlos.",
-        "parameters": {
-            "type": "object",
-            "properties": {"id": {"type": "integer", "description": "ID del producto."}},
-            "required": ["id"],
-        },
-    },
-    {
-        "name": "add_to_cart",
-        "description": (
-            "Agrega al carrito preliminar un producto validado por el backend. "
-            "Llámala inmediatamente después de conocer el producto y la cantidad; "
-            "no digas que quedó agregado sin recibir ok=true."
-        ),
+        "name": "cart",
+        "description": "add suma qty del producto id; update fija qty/opciones/notes de line_id; remove quita line_id; view lo muestra.",
         "parameters": {
             "type": "object",
             "properties": {
-                "id": {"type": "integer", "description": "ID del producto."},
-                "qty": {"type": "integer", "minimum": 1, "maximum": 99},
-                "modifiers": {
-                    "type": "array",
-                    "items": {"type": "integer"},
-                    "description": "IDs de modificadores confirmados; usa una lista vacía si no hay.",
-                },
-                "notes": {
-                    "type": "string",
-                    "description": "Indicación libre de esta línea que no exista como modificador (ej. 'salsa aparte', 'poca cebolla'). Omite si no hay.",
-                },
+                "action": {"type": "string", "enum": ["add", "update", "remove", "view"]},
+                "id": {"type": "integer"},
+                "line_id": {"type": "string"},
+                "qty": {"type": "integer"},
+                "modifiers": {"type": "array", "items": {"type": "integer"}},
+                "notes": {"type": "string"},
             },
-            "required": ["id", "qty", "modifiers"],
+            "required": ["action"],
         },
     },
     {
-        "name": "get_cart",
-        "description": "Consulta el carrito real de esta llamada. Úsala antes de cotizar o si crees que falta un producto.",
-        "parameters": {"type": "object", "properties": {}},
-    },
-    {
-        "name": "mark_unavailable_item",
-        "description": "Registra un producto pedido que no está en el menú o aparece agotado para pedir permiso antes de continuar sin él.",
+        "name": "unavailable_item",
+        "description": "mark: el producto pedido no existe; skip: el cliente aceptó seguir sin él.",
         "parameters": {
             "type": "object",
-            "properties": {"query": {"type": "string"}},
-            "required": ["query"],
-        },
-    },
-    {
-        "name": "resolve_unavailable_item",
-        "description": "Marca como resuelto un producto que no está en el menú después de que el cliente acepta continuar sin él.",
-        "parameters": {
-            "type": "object",
-            "properties": {
-                "query": {"type": "string", "description": "Producto no disponible que el cliente decidió omitir."}
-            },
-            "required": ["query"],
-        },
-    },
-    {
-        "name": "remove_item",
-        "description": "Elimina una línea del carrito preliminar usando el line_id devuelto al agregarla.",
-        "parameters": {
-            "type": "object",
-            "properties": {"id": {"type": "string", "description": "line_id del carrito."}},
-            "required": ["id"],
-        },
-    },
-    {
-        "name": "update_cart_line",
-        "description": "Reemplaza la cantidad y, opcionalmente, las personalizaciones de una línea existente. No suma unidades.",
-        "parameters": {
-            "type": "object",
-            "properties": {
-                "line_id": {"type": "string", "description": "line_id devuelto por get_cart."},
-                "qty": {"type": "integer", "minimum": 1, "maximum": 99, "description": "Cantidad final deseada."},
-                "modifiers": {"type": "array", "items": {"type": "integer"}, "description": "IDs finales de modificadores; si no se envía, conserva los actuales."},
-                "notes": {"type": "string", "description": "Nota final de la línea; cadena vacía la borra; si no se envía, conserva la actual."},
-            },
-            "required": ["line_id", "qty"],
+            "properties": {"action": {"type": "string", "enum": ["mark", "skip"]}, "query": {"type": "string"}},
+            "required": ["action", "query"],
         },
     },
     {
         "name": "resolve_delivery_address",
-        "description": "Busca calle, asentamiento y localidad en el catálogo geográfico configurado. Devuelve candidatos y cobertura, no confirma ni cambia nada por sí sola.",
+        "description": "Candidatos de calle y colonia en el catálogo; no confirma nada.",
         "parameters": {
             "type": "object",
-            "properties": {
-                "street": {"type": "string"},
-                "number": {"type": "string"},
-                "interior_number": {"type": "string"},
-                "colony": {"type": "string"},
-                "city": {"type": "string"},
-                "postal_code": {"type": "string"},
-                "references": {"type": "string"},
-            },
+            "properties": {k: {"type": "string"} for k in ("street", "number", "interior_number", "colony", "city", "postal_code", "references")},
             "required": ["street", "number", "colony"],
         },
     },
     {
         "name": "confirm_delivery_address",
-        "description": "Guarda la selección de calle y asentamiento sólo después de que el cliente confirme en voz alta el domicilio leído completo.",
+        "description": "Guarda el domicilio elegido tras un sí del cliente.",
         "parameters": {
             "type": "object",
-            "properties": {
-                "street_id": {"type": "integer"},
-                "settlement_id": {"type": "integer"},
-                "confirmed": {"type": "boolean"},
-            },
+            "properties": {"street_id": {"type": "integer"}, "settlement_id": {"type": "integer"}, "confirmed": {"type": "boolean"}},
             "required": ["street_id", "settlement_id", "confirmed"],
         },
     },
     {
         "name": "quote_order",
-        "description": (
-            "Valida el carrito y calcula precios, entrega y total en el backend. "
-            "Su resultado debe leerse al cliente antes de pedir confirmación explícita."
-        ),
+        "description": "Calcula el total; léelo al cliente antes de pedir su sí.",
         "parameters": {
             "type": "object",
             "properties": {
                 "customer_name": {"type": "string"},
                 "order_type": {"type": "string", "enum": ["pickup", "delivery"]},
                 "payment_method": {"type": "string", "enum": ["cash", "card", "online"]},
-                "cash_change_for": {
-                    "type": "string",
-                    "description": "Sólo para entrega a domicilio pagada en efectivo: monto con el que pagará si necesita cambio. No lo uses para recoger en tienda.",
-                },
-                "delivery_address": {
-                    "type": "string",
-                    "description": "Compatibilidad anterior. Para delivery usa delivery_address_parts.",
-                },
+                "cash_change_for": {"type": "string", "description": "Solo envío en efectivo: con cuánto paga."},
                 "delivery_address_parts": {
                     "type": "object",
-                    "description": "Usa estos campos para delivery y no una sola cadena larga.",
-                    "properties": {
-                        "street": {"type": "string", "description": "Calle o avenida."},
-                        "number": {"type": "string", "description": "Número exterior."},
-                        "colony": {"type": "string", "description": "Colonia o fraccionamiento."},
-                        "city": {"type": "string", "description": "Ciudad."},
-                        "references": {"type": "string", "description": "Referencias; usa sin referencias si no tiene."},
-                    },
+                    "properties": {k: {"type": "string"} for k in ("street", "number", "colony", "city", "references")},
                     "required": ["street", "number", "colony", "city"],
                 },
                 "notes": {"type": "string"},
@@ -198,42 +101,26 @@ VOICE_FUNCTION_DECLARATIONS: list[dict[str, Any]] = [
     },
     {
         "name": "submit_order",
-        "description": (
-            "Crea exactamente un pedido después de que el cliente confirmó explícitamente la cotización vigente."
-        ),
+        "description": "Crea el pedido tras el sí explícito a la cotización vigente.",
         "parameters": {
             "type": "object",
-            "properties": {
-                "confirmation_token": {"type": "string"},
-                "confirmed": {
-                    "type": "boolean",
-                    "description": "Debe ser true sólo después de oír una confirmación explícita del cliente.",
-                },
-            },
+            "properties": {"confirmation_token": {"type": "string"}, "confirmed": {"type": "boolean"}},
             "required": ["confirmation_token", "confirmed"],
         },
     },
     {
         "name": "get_business_info",
-        "description": "Datos del negocio que no vienen en tus instrucciones. Llámala solo cuando el cliente pregunte por ellos.",
+        "description": "Datos del negocio que no están en tus instrucciones; solo si preguntan.",
         "parameters": {
             "type": "object",
-            "properties": {
-                "topic": {
-                    "type": "string",
-                    "enum": ["horario", "ubicacion", "entrega", "promociones", "politicas", "preguntas"],
-                },
-            },
+            "properties": {"topic": {"type": "string", "enum": ["horario", "ubicacion", "entrega", "promociones", "politicas", "preguntas"]}},
             "required": ["topic"],
         },
     },
     {
         "name": "transfer_to_human",
-        "description": "Transfiere la llamada al número humano configurado para este negocio.",
-        "parameters": {
-            "type": "object",
-            "properties": {"reason": {"type": "string"}},
-        },
+        "description": "Pasa la llamada a una persona del negocio.",
+        "parameters": {"type": "object", "properties": {"reason": {"type": "string"}}},
     },
 ]
 
@@ -246,7 +133,7 @@ def voice_function_declarations(business) -> list[dict[str, Any]]:
     settings = getattr(business, "settings", None)
     address_mode = getattr(settings, "voice_address_mode", "off") if settings else "off"
     delivery = bool(getattr(settings, "delivery_enabled", False)) if settings else False
-    skip = {"get_item_options"}
+    skip = set()
     if not (settings and settings.voice_menu_v2_enabled):
         skip.add("list_menu_categories")
     if address_mode == "off" or not delivery:
@@ -271,33 +158,27 @@ def _modifier_label(modifier) -> str:
 
 
 def _product_payload(product: Product) -> dict[str, Any]:
-    return {
-        "id": product.id,
-        "name": product.name,
-        "description": product.description,
-        "aliases": list(product.aliases or []),
-        "price": _money(product.price),
-        "is_sold_out": product.is_sold_out,
-        "category": product.category.name if product.category else None,
-        "includes": [
-            item.name
-            for item in sorted(product.modifiers, key=lambda row: (row.sort_order, row.id))
-            if item.is_active and item.action == "remove"
-        ],
-        "modifiers": [
-            {
-                "id": item.id,
-                "name": item.name,
-                "label": _modifier_label(item),
-                "group": item.group_name,
-                "action": item.action,
-                "price": _money(item.price),
-                "is_required": item.is_required,
-            }
-            for item in sorted(product.modifiers, key=lambda row: (row.sort_order, row.id))
-            if item.is_active
-        ],
-    }
+    # Tool results stay in the conversation and are re-read every turn: only what the bot acts on.
+    modifiers = sorted((item for item in product.modifiers if item.is_active), key=lambda row: (row.sort_order, row.id))
+    payload: dict[str, Any] = {"id": product.id, "name": product.name, "price": _money(product.price)}
+    if product.is_sold_out:
+        payload["sold_out"] = True
+    includes = {item.name: item.id for item in modifiers if item.action == "remove"}
+    if includes:
+        payload["includes"] = includes
+    options = []
+    for item in modifiers:
+        if item.action == "remove":
+            continue
+        option: dict[str, Any] = {"id": item.id, "label": _modifier_label(item), "group": item.group_name}
+        if item.price:
+            option["price"] = _money(item.price)
+        if item.is_required:
+            option["required"] = True
+        options.append(option)
+    if options:
+        payload["options"] = options
+    return payload
 
 
 class MenuResolver:
@@ -453,6 +334,8 @@ class OrderTools:
             "submit_order": self._submit_order,
             "transfer_to_human": self._transfer_to_human,
             "get_business_info": self._get_business_info,
+            "cart": self._cart,
+            "unavailable_item": self._unavailable_item,
         }
         handler = handlers.get(tool_name)
         if not handler:
@@ -461,6 +344,25 @@ class OrderTools:
             return handler(args)
         except OrderValidationError as exc:
             return {"ok": False, "error": str(exc)}
+
+    def _cart(self, args: dict[str, Any]) -> dict[str, Any]:
+        action = args.get("action")
+        if action == "add":
+            return self._add_to_cart({"id": args.get("id"), "qty": args.get("qty", 1), "modifiers": args.get("modifiers") or [], "notes": args.get("notes")})
+        if action == "update":
+            return self._update_cart_line({key: args[key] for key in ("line_id", "qty", "modifiers", "notes") if key in args})
+        if action == "remove":
+            return self._remove_item({"id": args.get("line_id")})
+        if action == "view":
+            return self._get_cart(args)
+        raise OrderValidationError("Acción de carrito no válida.")
+
+    def _unavailable_item(self, args: dict[str, Any]) -> dict[str, Any]:
+        if args.get("action") == "mark":
+            return self._mark_unavailable_item(args)
+        if args.get("action") == "skip":
+            return self._resolve_unavailable_item(args)
+        raise OrderValidationError("Acción no válida.")
 
     def _get_business_info(self, args: dict[str, Any]) -> dict[str, Any]:
         from app.services.voice_runtime import build_business_voice_context
@@ -561,17 +463,12 @@ class OrderTools:
             rows = [by_id[row["id"]] for row in MenuResolver.resolve(query, active)["candidates"]]
             total = len(rows)
         items = [_product_payload(item) for item in rows]
-        return {
-            "ok": True,
-            "query": query,
-            "items": items,
-            "page": page,
-            "page_size": page_size,
-            "has_more": page * page_size < total,
-            "next_page": page + 1 if page * page_size < total else None,
-            "not_found": query if query and not items else None,
-            "unavailable_items": self.session.unavailable_items,
-        }
+        result: dict[str, Any] = {"ok": True, "items": items}
+        if page * page_size < total:
+            result["next_page"] = page + 1
+        if query and not items:
+            result["not_found"] = query
+        return result
 
     def _resolve_menu_item(self, args: dict[str, Any]) -> dict[str, Any]:
         query = str(args.get("query") or "").strip()[:120]
@@ -749,7 +646,7 @@ class OrderTools:
             self.session.cart.append(line)
         self.session.cart_changed()
         self._persist()
-        return {"ok": True, "added": line, "cart": self._cart_summary()}
+        return {"ok": True, "line_id": line["line_id"], "cart": self._cart_summary()}
 
     def _update_cart_line(self, args: dict[str, Any]) -> dict[str, Any]:
         line_id = str(args.get("line_id") or "").strip()
@@ -778,7 +675,7 @@ class OrderTools:
         })
         self.session.cart_changed()
         self._persist()
-        return {"ok": True, "updated": line, "cart": self._cart_summary()}
+        return {"ok": True, "cart": self._cart_summary()}
 
     def _remove_item(self, args: dict[str, Any]) -> dict[str, Any]:
         line_id = str(args.get("id") or "").strip()
@@ -790,7 +687,7 @@ class OrderTools:
             raise OrderValidationError("Esa línea ya no existe en el carrito.")
         self.session.cart_changed()
         self._persist()
-        return {"ok": True, "removed_line_id": line_id, "cart": self._cart_summary()}
+        return {"ok": True, "cart": self._cart_summary()}
 
     def _address_mode(self) -> str:
         return getattr(self.business.settings, "voice_address_mode", "off") if self.business.settings else "off"
@@ -949,7 +846,7 @@ class OrderTools:
                 "ok": False,
                 "error": "Hay productos solicitados que no están disponibles y todavía no se confirmó si se omiten.",
                 "unavailable_items": self.session.unavailable_items,
-                "instruction": "Dile al cliente cuáles no están disponibles. Si acepta continuar sin ellos, llama resolve_unavailable_item por cada uno y vuelve a cotizar.",
+                "instruction": "Dile al cliente cuáles no están disponibles. Si acepta continuar sin ellos, llama unavailable_item con action=skip por cada uno y vuelve a cotizar.",
                 "cart": self._cart_summary(),
             }
         if not self.session.cart:
@@ -1131,13 +1028,18 @@ class OrderTools:
             (Decimal(str(item.get("line_total") or "0")) for item in self.session.cart),
             Decimal("0.00"),
         )
-        return {
-            "revision": self.session.cart_revision,
-            "items": self.session.cart,
-            "estimated_subtotal": _money(subtotal),
-            "requires_quote": not self.session.quote_is_current,
-            "unavailable_items": self.session.unavailable_items,
-        }
+        lines = []
+        for item in self.session.cart:
+            line: dict[str, Any] = {"line_id": item["line_id"], "name": item["name"], "qty": item["quantity"], "total": item["line_total"]}
+            if item.get("modifiers"):
+                line["options"] = [modifier["name"] for modifier in item["modifiers"]]
+            if item.get("notes"):
+                line["notes"] = item["notes"]
+            lines.append(line)
+        summary: dict[str, Any] = {"lines": lines, "subtotal": _money(subtotal), "needs_quote": not self.session.quote_is_current}
+        if self.session.unavailable_items:
+            summary["pending_unavailable"] = self.session.unavailable_items
+        return summary
 
     def _persist(self) -> None:
         self.call_log.session_state = self.session.state
