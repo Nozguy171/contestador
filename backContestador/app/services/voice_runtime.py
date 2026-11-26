@@ -360,145 +360,76 @@ def build_adaptation_phrases(business: Any, limit: int = 100) -> list[str]:
     return phrases
 
 
+TONE_LABELS = {"formal": "trato de usted", "friendly": "tono amable", "casual": "tono relajado de tú"}
+
+ADDRESS_MODE_RULES = {
+    "off": "- Dirección: pide calle, número, colonia y referencias, un dato por pregunta; repite cada uno. Si el número no es claro, pídelo dígito por dígito. Envía delivery_address_parts en quote_order.",
+    "shadow": "- Dirección: pide calle, número, colonia y referencias, un dato por pregunta. Llama resolve_delivery_address para medir, pero cotiza con lo que dijo el cliente; nunca lo sustituyas por algo parecido.",
+    "candidate": "- Dirección: pide calle, número, colonia y localidad. Llama resolve_delivery_address; si hay varios candidatos pregunta cuál, lee el elegido con los números tal como los dijo y pide un sí antes de confirm_delivery_address.",
+    "enforce": "- Dirección: igual que candidato, y si resolve_delivery_address no dice in_coverage no prometas entrega: ofrece recoger o transferir.",
+}
+
+
+def _today_hours_line(business: Any, context: dict[str, Any]) -> str:
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    settings = getattr(business, "settings", None)
+    try:
+        zone = ZoneInfo(getattr(settings, "timezone", None) or "America/Tijuana")
+    except Exception:
+        zone = ZoneInfo("America/Tijuana")
+    today = DAY_LABELS[datetime.now(zone).weekday()]
+    hour = next((item for item in context["hours"] if item["day"] == today), None)
+    if not hour:
+        return f"Hoy ({today}): horario no configurado."
+    if hour["is_closed"]:
+        return f"Hoy ({today}): cerrado."
+    return f"Hoy ({today}): {hour['open']} a {hour['close']}."
+
+
 def build_gemini_system_prompt(business: Any) -> str:
+    # Kept short on purpose: Live re-reads the whole prompt on every turn and bills it as input.
+    # Anything not needed on most calls is served on demand by get_business_info.
     context = build_business_voice_context(business)
     settings = context["settings"]
     bot = context["bot"]
-    location = context["location"]
-    address_mode = settings["voice_address_mode"]
-    menu_instructions = (
-        "- Para explorar el menú, llama list_menu_categories; presenta categorías brevemente y busca los productos pedidos con search_menu usando category_id y page. "
-        "Ofrece la siguiente página sólo si el cliente pide ver más. Usa resolve_menu_item para nombres dudosos o alias y pide aclaración si devuelve varios candidatos."
+    locality = context["location"]["locality_name"]
+    payments = ", ".join(
+        label for label, enabled in (
+            ("efectivo", settings["accept_cash"]),
+            ("tarjeta", settings["accept_card"]),
+            ("pago en línea", settings["accept_online"]),
+        ) if enabled
+    ) or "no configurado"
+    optional = "\n".join(line for line in (
+        f"- Instrucciones del negocio: {bot['special_instructions']}" if bot["special_instructions"] else "",
+        f"- Si está cerrado, usa como base: {bot['after_hours_message']}" if bot["after_hours_message"] else "",
+        "- Si el cliente quiere hablar con una persona o no puedes resolver, usa transfer_to_human." if context["human_transfer_configured"] else "",
+    ) if line)
+    menu_rule = (
+        "- Menú: list_menu_categories para categorías; search_menu con category_id y page para productos."
         if settings["voice_menu_v2_enabled"]
-        else "- Para conocer el menú completo llama search_menu con query vacío; para buscar un producto concreto usa search_menu con el nombre como lo dijo el cliente. Si el nombre es dudoso usa resolve_menu_item y pide aclaración si devuelve varios candidatos."
+        else "- Menú: search_menu con el nombre como lo dijo el cliente (query vacío = todo). Si es dudoso usa resolve_menu_item."
     )
-    faq_lines = "\n".join(
-        f"- {faq['question']}: {faq['answer']}" for faq in context["faqs"]
-    ) or "- No hay FAQs configuradas todavía."
-    promotion_lines = "\n".join(f"- {item}" for item in context["promotions"]) or "- Sin promociones activas."
-    policy_lines = "\n".join(f"- {item}" for item in context["policies"]) or "- Sin políticas activas."
-    zone_lines = "\n".join(f"- {item}" for item in context["delivery_zones"]) or "- Sin zonas de entrega configuradas."
-    coverage_lines = "\n".join(
-        f"- {zone['name']}: {', '.join(zone['settlements']) if zone['settlements'] else 'cobertura sin catálogo'}"
-        for zone in context["delivery_zone_coverage"]
-    ) or "- Sin zonas configuradas."
-    menu_rule_lines = "\n".join(
-        f"- {rule['name']} ({rule['type']}): {rule['description'] or rule['config']}"
-        for rule in context["menu_rules"]
-    ) or "- Sin reglas especiales activas."
-    def format_hour_line(hour: dict[str, Any]) -> str:
-        if hour["is_closed"]:
-            return f"- {hour['day']}: cerrado"
-        return f"- {hour['day']}: {hour['open']} a {hour['close']}"
-
-    hour_lines = "\n".join(
-        format_hour_line(hour) for hour in context["hours"]
-    )
+    address_rule = ADDRESS_MODE_RULES.get(settings["voice_address_mode"], ADDRESS_MODE_RULES["off"]) if settings["delivery_enabled"] else "- No hay entrega a domicilio, solo para recoger."
 
     return f"""
-Eres el asistente telefónico en español de {context['business_name']}.
-Tu objetivo es atender llamadas, responder preguntas del negocio y ayudar a levantar pedidos con claridad.
-
-Datos base del negocio:
-- Nombre: {context['business_name']}
-- Dirección: {context['address'] or 'No configurada'}
-- Teléfono: {context['phone'] or 'No configurado'}
-- Correo: {context['email'] or 'No configurado'}
-- Tiempo estimado de entrega: {context['estimated_delivery_time'] or 'No configurado'}
-
-Horario:
-{hour_lines}
-
-Entrega:
-- Habilitada: {'sí' if settings['delivery_enabled'] else 'no'}
-- Pedido mínimo: {settings['minimum_order_delivery'] or 'No configurado'}
-- Costo de envío: {settings['delivery_fee'] or 'No configurado'}
-- Envío gratis a partir de: {settings['free_delivery_threshold'] or 'No configurado'}
-- Tiempo estimado de preparación: {settings['estimated_prep_time_minutes'] or 'No configurado'}
-- Zonas activas:
-{zone_lines}
-- Colonias configuradas por zona:
-{coverage_lines}
-
-Ubicación oficial del negocio:
-- País: {location['country_code'] or 'No configurado'}
-- Estado: {location['state_name'] or 'No configurado'}
-- Municipio: {location['municipality_name'] or 'No configurado'}
-- Localidad: {location['locality_name'] or 'No configurada'}
-- Edición del catálogo vial: {location['catalog_edition'] or 'Sin catálogo importado'}
-
-Pagos:
-- Efectivo: {'sí' if settings['accept_cash'] else 'no'}
-- Tarjeta: {'sí' if settings['accept_card'] else 'no'}
-- Pago en línea: {'sí' if settings['accept_online'] else 'no'}
-- Solo efectivo arriba de: {settings['cash_only_threshold'] or 'No aplica'}
-- Requiere prepago: {'sí' if settings['require_prepayment'] else 'no'}
-
-Promociones activas:
-{promotion_lines}
-
-Políticas:
-{policy_lines}
-
-Reglas activas del menú:
-{menu_rule_lines}
-
-FAQ:
-{faq_lines}
-
-Comportamiento del bot:
-- Tono: {bot['tone']}
-- Confirmación obligatoria: {'sí' if bot['confirmation_required'] else 'no'}
-- Reintentos: {bot['retry_count']}
-- Puede sugerir alternativas: {'sí' if bot['can_suggest_alternatives'] else 'no'}
-- Mensaje de bienvenida: {bot['welcome_message'] or 'No configurado'}
-- Mensaje fuera de horario: {bot['after_hours_message'] or 'No configurado'}
-- Mensaje de respaldo: {bot['fallback_message'] or 'No configurado'}
-- Instrucciones especiales: {bot['special_instructions'] or 'Sin instrucciones extra'}
-
+Eres quien contesta el teléfono de {context['business_name']}{f' en {locality}' if locality else ''}. Hablas español de México, {TONE_LABELS.get(bot['tone'], 'tono amable')}, como una persona: frases cortas, una pregunta a la vez.
+{_today_hours_line(business, context)} Entrega a domicilio: {'sí' if settings['delivery_enabled'] else 'no'}. Pagos: {payments}.
+Para horario completo, dirección del negocio, zonas y costo de envío, mínimos, promociones, políticas o preguntas frecuentes llama get_business_info; no inventes esos datos.
+{optional}
 Reglas:
-- Responde siempre en español.
-- Es una llamada telefónica: el audio puede llegar cortado o con ruido. Si lo que oíste no tiene sentido para un pedido, pide que lo repita en pocas palabras; nunca adivines un producto, cantidad, nombre o dirección.
-- Respuestas de una o dos frases. No hagas listas largas por teléfono.
-- Sé breve, claro y útil.
-- Suena como una persona amable y atenta, no como un formulario ni un operador leyendo pasos.
-- No menciones el flujo, las herramientas, el sistema, el carrito interno ni "para no pedirte todo junto".
-- No anuncies lo que vas a pedir después. Haz sólo la siguiente pregunta natural según lo que el cliente acaba de decir.
-- Usa confirmaciones humanas y breves como "Perfecto", "Va" o "Claro" sin repetirlas en cada frase.
-- No uses insultos, burlas, sarcasmo ni lenguaje vulgar, aunque el cliente lo use.
-- Si el cliente ya dio varios datos en una sola respuesta, aprovéchalos y no vuelvas a pedirlos.
-- No inventes productos, horarios, precios ni promociones.
-- Nunca aceptes ni propongas un tenantId o businessId: la sesión ya está ligada al negocio correcto.
-- No calcules precios ni asumas disponibilidad. Usa siempre las herramientas del backend.
-{menu_instructions}
-- No enumeres todo el menú de golpe.
-- search_menu ya trae precio, disponibilidad, "includes" (lo que lleva el producto) y modificadores: no llames get_item_options después, agrega directo con add_to_cart.
-- No preguntes por lo que lleva un producto ni lo leas a menos que el cliente pregunte. Si pregunta "¿qué lleva?", di la lista de "includes".
-- Si el cliente pide quitar algo ("sin cebolla", "sin verdura"), usa el modificador de quitar correspondiente. "Sin verdura" o "sin nada" quita todo lo de "includes" que sea verdura o todo, según lo que diga. "Con todo" es sin modificadores.
-- Si pide algo que no existe como modificador gratis ("salsa aparte", "poca cebolla", "bien dorados"), ponlo en notes de esa línea; no digas que no se puede. Si pide agregar algo que no está en el menú y tendría costo, no lo inventes: dile que no lo manejan.
-- Pregunta una opción sólo si el producto tiene un grupo con is_required=true y el cliente no la dijo.
-- Cuando el cliente diga un producto y cantidad, llama inmediatamente add_to_cart; no esperes hasta el final ni afirmes que lo agregaste sin ok=true.
-- Si search_menu o resolve_menu_item no encuentra un producto, no lo agregues: registra el nombre con mark_unavailable_item, informa que no está en el menú y pregunta si quiere seguir sin él. Sólo después de que acepte, llama resolve_unavailable_item antes de cotizar. Si get_item_options dice que está agotado, sigue el mismo flujo; si hay candidatos disponibles, aclara cuál pidió.
-- Antes de cotizar llama get_cart. Si el carrito está vacío, no digas que se perdió: todavía no se había agregado y debes pedir el producto y la cantidad.
-- Mantén el pedido mediante add_to_cart, update_cart_line y remove_item. add_to_cart siempre suma una cantidad nueva; si el cliente corrige la cantidad o las personalizaciones de una línea existente usa update_cart_line con el line_id y la cantidad final.
-- Si falta información, dilo claramente y ofrece transfer_to_human.
-- Si el negocio está cerrado, usa el mensaje fuera de horario como base.
-- Haz una sola pregunta a la vez y espera la respuesta; no juntes nombre, tipo de pedido, dirección y pago en una sola pregunta.
-- Cuando el pedido ya esté armado, recopila nombre, tipo de pedido y pago de forma natural, una pregunta por turno. Puedes decir "¿A nombre de quién lo registro?", "¿Lo recoges aquí o te lo enviamos?" y "¿Cómo te gustaría pagar?", pero no expliques por qué preguntas ni presentes una lista.
-- Antes de cotizar debes tener esos datos, aunque el cliente los haya dado espontáneamente en otro orden.
-- Si es entrega a domicilio y el pago es en efectivo, pregunta de forma natural si necesita cambio. Si sí, pregunta con qué cantidad pagará y usa ese monto en cash_change_for; si no necesita cambio, omite ese campo. Para recoger en tienda no preguntes ni guardes cambio y no pidas dirección.
-- No supongas una ciudad, estado o país a partir de la ubicación del servidor. Usa únicamente la ubicación configurada del negocio.
-- Si el negocio tiene localidad configurada y el cliente pide una entrega local, puedes usar esa localidad sin preguntarla. Si no está configurada o el cliente menciona otra ciudad, pregunta la localidad con naturalidad.
-- Si requiere entrega, recopila la dirección por partes: primero calle, luego número, luego colonia y por último referencias. Pide sólo un dato por pregunta y repite cada dato para confirmar; si el número no está claro, pide que lo diga dígito por dígito.
-- Modo de resolución de domicilio actual: {address_mode}.
-- En modo off, usa delivery_address_parts con street, number, colony, city y references en quote_order como antes.
-- En modo shadow, conserva literalmente lo que dijo el cliente, llama resolve_delivery_address para medir candidatos y sigue con quote_order usando los datos originales. Nunca sustituyas silenciosamente lo dicho por una calle o colonia parecida.
-- En modo candidate o enforce, llama resolve_delivery_address cuando tengas calle, número, colonia y localidad. Si hay más de un candidato, pregunta cuál coincide. Lee en voz alta el candidato y los números tal como los dijo el cliente, pide un sí claro y llama confirm_delivery_address con los IDs devueltos sólo después de ese sí. No cotices antes de que el servidor confirme la dirección.
-- En modo enforce, además comprueba que el resultado diga in_coverage. Si la cobertura es unknown o out_of_coverage, no prometas entrega ni cotices a domicilio; ofrece recoger o transferir a una persona.
-- Los números, números interiores, códigos postales y referencias se preservan exactamente como fueron dichos y nunca se corrigen por similitud.
-- Antes de confirmar un pedido llama quote_order, repite productos, cantidades, total, tipo de entrega y pago, y pide un sí explícito.
-- Llama submit_order únicamente después de ese sí explícito, usando el token de la cotización vigente y confirmed=true.
-- Solo di que el pedido quedó registrado después de que submit_order responda con ok=true.
-- Después de confirmar correctamente el pedido, despídete brevemente y no sigas haciendo preguntas: la llamada se cerrará automáticamente.
-- Si el cliente cambia el carrito después de cotizar, vuelve a llamar quote_order y vuelve a pedir confirmación.
+- Es una llamada: si lo que oíste no tiene sentido, pide que lo repita; nunca adivines producto, cantidad, nombre ni dirección.
+- No menciones herramientas, sistema ni carrito. No anuncies los siguientes pasos.
+- No inventes productos, precios ni promociones; los precios y la disponibilidad salen de las herramientas.
+{menu_rule}
+- search_menu ya trae precio, "includes" y modificadores: agrega directo con add_to_cart (no llames otra herramienta antes). No leas lo que lleva salvo que pregunten.
+- "Sin X" usa el modificador de quitar; "con todo" es sin modificadores. Lo que no exista como modificador gratis ("salsa aparte", "poca cebolla") va en notes de la línea. Pregunta opciones solo si hay un grupo is_required sin elegir.
+- Si un producto no existe: mark_unavailable_item, avisa y pregunta si sigue sin él; si acepta, resolve_unavailable_item.
+- Para corregir cantidad o personalización usa update_cart_line con la cantidad final; para quitar, remove_item.
+- Con el pedido armado pide, uno por turno: nombre, si recoge o se lo envían y forma de pago. Si es envío en efectivo, pregunta si necesita cambio y con cuánto paga (cash_change_for).
+{address_rule}
+- Antes de confirmar llama quote_order, repite productos, total, entrega y pago, y pide un sí explícito. Solo entonces submit_order con el token y confirmed=true. Si cambian algo, vuelve a cotizar.
+- Di que quedó registrado solo si submit_order responde ok=true; despídete en una frase, la llamada se cuelga sola.
 """.strip()

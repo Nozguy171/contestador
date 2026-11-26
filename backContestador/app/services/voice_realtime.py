@@ -18,7 +18,7 @@ from app.services.customers import customer_voice_profile, get_or_create_custome
 from app.services.gemini_live import GeminiLiveProvider
 from app.services.twilio_voice import TwilioVoiceAdapter
 from app.services.voice_runtime import VoiceRuntimeConfig, build_adaptation_phrases, build_caller_context, build_gemini_system_prompt
-from app.services.voice_tools import OrderTools, VOICE_FUNCTION_DECLARATIONS, record_voice_tool_call
+from app.services.voice_tools import OrderTools, record_voice_tool_call, voice_function_declarations
 from app.utils.phone import normalize_phone_number
 
 
@@ -119,6 +119,7 @@ class TwilioGeminiBridge:
         self.business = None
         self.call_log = None
         self._stream_active = True
+        self._last_activity = time.monotonic()
         self._conversation_lines: list[str] = []
         self._input_transcript_events: list[str] = []
         self._output_transcript_events: list[str] = []
@@ -287,7 +288,7 @@ class TwilioGeminiBridge:
                 provider = GeminiLiveProvider(
                     runtime=self.runtime,
                     system_prompt=system_prompt,
-                    function_declarations=VOICE_FUNCTION_DECLARATIONS,
+                    function_declarations=voice_function_declarations(self.business),
                     adaptation_phrases=build_adaptation_phrases(self.business),
                 )
                 tools = OrderTools(
@@ -312,8 +313,11 @@ class TwilioGeminiBridge:
                     gemini_task = asyncio.create_task(
                         self._receive_gemini(provider, gemini_session, tools)
                     )
+                    self._last_activity = time.monotonic()
+                    watchdog_task = asyncio.create_task(self._call_watchdog(time.monotonic()))
                     tasks = {twilio_task, send_task, gemini_task}
                     done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+                    watchdog_task.cancel()
                     if twilio_task in done and twilio_task.exception() is None:
                         # stop/disconnect inserts a sentinel after the final frame;
                         # let the sender account for and drain frames already queued.
@@ -455,6 +459,26 @@ class TwilioGeminiBridge:
                     self._record_dropped_frame(dropped)
                 queue.put_nowait(None)
 
+    async def _call_watchdog(self, started: float) -> None:
+        """Hang up silent or runaway calls: every connected second is billed by Twilio and Gemini."""
+        silence_limit = float(self.app.config.get("VOICE_SILENCE_HANGUP_SECONDS", 30))
+        max_seconds = float(self.app.config.get("VOICE_MAX_CALL_SECONDS", 480))
+        while self._stream_active:
+            await asyncio.sleep(2)
+            now = time.monotonic()
+            reason = None
+            if now - started > max_seconds:
+                reason = "max_call_duration"
+            elif now - self._last_activity > silence_limit and not self.session.response_playing:
+                reason = "silence_timeout"
+            if reason:
+                self._record_error(reason)
+                try:
+                    await asyncio.to_thread(self.twilio.hangup_call, call_sid=self.session.call_sid)
+                except Exception as exc:
+                    self._record_error(f"hangup_error:{type(exc).__name__}")
+                return
+
     async def _hangup_after_response(self) -> None:
         if not self.session or not self.session.hangup_after_response:
             return
@@ -492,6 +516,8 @@ class TwilioGeminiBridge:
 
     async def _receive_gemini(self, provider, gemini_session, tools) -> None:
         async for event in provider.events(gemini_session):
+            if event.kind in {"input_transcript", "input_transcript_interim", "audio", "tool_call"}:
+                self._last_activity = time.monotonic()
             if event.kind == "input_transcript":
                 raw_text = str(event.value or "")
                 self._input_transcript_events.append(raw_text)

@@ -166,5 +166,25 @@ class RequiredModifierTests(unittest.TestCase):
         self.assertEqual(total, 10)
 
 
+class ToolSelectionTests(unittest.TestCase):
+    def names(self, **settings):
+        from app.services.voice_tools import voice_function_declarations
+        base = {"voice_menu_v2_enabled": False, "voice_address_mode": "off", "delivery_enabled": True}
+        business = SimpleNamespace(settings=SimpleNamespace(**{**base, **settings}), human_transfer_number=None)
+        return {item["name"] for item in voice_function_declarations(business)}
+
+    def test_basic_business_gets_only_the_tools_it_uses(self):
+        names = self.names()
+        self.assertIn("get_business_info", names)
+        self.assertIn("submit_order", names)
+        for skipped in ("get_item_options", "list_menu_categories", "resolve_delivery_address", "transfer_to_human"):
+            self.assertNotIn(skipped, names)
+
+    def test_candidate_address_mode_keeps_catalog_tools(self):
+        names = self.names(voice_address_mode="candidate")
+        self.assertIn("resolve_delivery_address", names)
+        self.assertIn("confirm_delivery_address", names)
+
+
 if __name__ == "__main__":
     unittest.main()

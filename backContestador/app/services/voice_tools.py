@@ -214,6 +214,20 @@ VOICE_FUNCTION_DECLARATIONS: list[dict[str, Any]] = [
         },
     },
     {
+        "name": "get_business_info",
+        "description": "Datos del negocio que no vienen en tus instrucciones. Llámala solo cuando el cliente pregunte por ellos.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "topic": {
+                    "type": "string",
+                    "enum": ["horario", "ubicacion", "entrega", "promociones", "politicas", "preguntas"],
+                },
+            },
+            "required": ["topic"],
+        },
+    },
+    {
         "name": "transfer_to_human",
         "description": "Transfiere la llamada al número humano configurado para este negocio.",
         "parameters": {
@@ -222,6 +236,26 @@ VOICE_FUNCTION_DECLARATIONS: list[dict[str, Any]] = [
         },
     },
 ]
+
+
+_ADDRESS_CATALOG_TOOLS = {"resolve_delivery_address", "confirm_delivery_address"}
+
+
+def voice_function_declarations(business) -> list[dict[str, Any]]:
+    """Only the tools this business can use: every declaration is re-read and billed on each turn."""
+    settings = getattr(business, "settings", None)
+    address_mode = getattr(settings, "voice_address_mode", "off") if settings else "off"
+    delivery = bool(getattr(settings, "delivery_enabled", False)) if settings else False
+    skip = {"get_item_options"}
+    if not (settings and settings.voice_menu_v2_enabled):
+        skip.add("list_menu_categories")
+    if address_mode == "off" or not delivery:
+        skip |= _ADDRESS_CATALOG_TOOLS
+    if address_mode == "shadow":
+        skip.add("confirm_delivery_address")
+    if not getattr(business, "human_transfer_number", None):
+        skip.add("transfer_to_human")
+    return [item for item in VOICE_FUNCTION_DECLARATIONS if item["name"] not in skip]
 
 
 def _money(value: Decimal | str | int | float) -> str:
@@ -418,6 +452,7 @@ class OrderTools:
             "quote_order": self._quote_order,
             "submit_order": self._submit_order,
             "transfer_to_human": self._transfer_to_human,
+            "get_business_info": self._get_business_info,
         }
         handler = handlers.get(tool_name)
         if not handler:
@@ -426,6 +461,34 @@ class OrderTools:
             return handler(args)
         except OrderValidationError as exc:
             return {"ok": False, "error": str(exc)}
+
+    def _get_business_info(self, args: dict[str, Any]) -> dict[str, Any]:
+        from app.services.voice_runtime import build_business_voice_context
+
+        context = build_business_voice_context(self.business)
+        settings = context["settings"]
+        topic = str(args.get("topic") or "")
+        sections = {
+            "horario": {"hours": context["hours"]},
+            "ubicacion": {"address": context["address"], "phone": context["phone"], "location": context["location"]},
+            "entrega": {
+                "delivery_enabled": settings["delivery_enabled"],
+                "zones": context["delivery_zone_coverage"],
+                "delivery_fee": settings["delivery_fee"],
+                "free_delivery_from": settings["free_delivery_threshold"],
+                "minimum_order": settings["minimum_order_delivery"],
+                "estimated_time": context["estimated_delivery_time"],
+                "prep_minutes": settings["estimated_prep_time_minutes"],
+                "cash_only_from": settings["cash_only_threshold"],
+                "requires_prepayment": settings["require_prepayment"],
+            },
+            "promociones": {"promotions": context["promotions"], "menu_rules": context["menu_rules"]},
+            "politicas": {"policies": context["policies"]},
+            "preguntas": {"faqs": context["faqs"]},
+        }
+        if topic not in sections:
+            raise OrderValidationError("Tema no válido.")
+        return {"ok": True, "topic": topic, **sections[topic]}
 
     def _list_menu_categories(self, args: dict[str, Any]) -> dict[str, Any]:
         del args
