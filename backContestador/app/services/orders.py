@@ -166,6 +166,9 @@ def quote_voice_order(*, business, cart, checkout):
         PaymentMethod.CARD: not settings or settings.accept_card,
         PaymentMethod.ONLINE: not settings or settings.accept_online,
     }
+    delivery_methods = getattr(settings, "delivery_payment_methods", None) if settings else None
+    if order_type == OrderType.DELIVERY and delivery_methods is not None:
+        payment_allowed = {method: method.value in delivery_methods for method in payment_allowed}
     if not payment_allowed[payment_method]:
         raise OrderValidationError("El método de pago elegido no está habilitado.")
 

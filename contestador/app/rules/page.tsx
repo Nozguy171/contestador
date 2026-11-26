@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { Fragment, useEffect, useState } from "react"
 import { DashboardLayout } from "@/components/dashboard/dashboard-layout"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
@@ -9,6 +9,7 @@ import { Label } from "@/components/ui/label"
 import { Separator } from "@/components/ui/separator"
 import { Switch } from "@/components/ui/switch"
 import { getBusinessSettings, updateBusinessSettings } from "@/lib/api"
+import { cn } from "@/lib/utils"
 import { CreditCard, DollarSign, Save, ShieldCheck, Truck } from "lucide-react"
 
 export default function RulesPage() {
@@ -25,6 +26,7 @@ export default function RulesPage() {
     online: true,
     cashOnlyThreshold: 0,
     requirePrepayment: false,
+    delivery: { cash: true, card: true, online: true } as Record<Method, boolean>,
   })
   const [isLoading, setIsLoading] = useState(true)
   const [isSaving, setIsSaving] = useState(false)
@@ -48,6 +50,10 @@ export default function RulesPage() {
           online: settings.accept_online,
           cashOnlyThreshold: Number(settings.cash_only_threshold ?? 0),
           requirePrepayment: settings.require_prepayment,
+          // No delivery list saved yet means delivery takes the same methods as the counter.
+          delivery: Object.fromEntries(
+            METHODS.map(({ key }) => [key, settings.delivery_payment_methods ? settings.delivery_payment_methods.includes(key) : { cash: settings.accept_cash, card: settings.accept_card, online: settings.accept_online }[key]])
+          ) as Record<Method, boolean>,
         })
       } catch (error) {
         setErrorMessage(error instanceof Error ? error.message : "No se pudo cargar la configuración.")
@@ -61,6 +67,10 @@ export default function RulesPage() {
   async function save() {
     if (!payment.cash && !payment.card && !payment.online) {
       setErrorMessage("Activa por lo menos un método de pago.")
+      return
+    }
+    if (delivery.enabled && !METHODS.some(({ key }) => payment.delivery[key])) {
+      setErrorMessage("Activa por lo menos un método de pago a domicilio.")
       return
     }
     try {
@@ -77,6 +87,7 @@ export default function RulesPage() {
         accept_online: payment.online,
         cash_only_threshold: payment.cashOnlyThreshold,
         require_prepayment: payment.requirePrepayment,
+        delivery_payment_methods: METHODS.filter(({ key }) => payment.delivery[key]).map(({ key }) => key),
       })
       setSuccessMessage("Reglas de venta actualizadas.")
       window.setTimeout(() => setSuccessMessage(""), 2500)
@@ -116,9 +127,18 @@ export default function RulesPage() {
             <Card>
               <CardHeader><CardTitle className="flex items-center gap-2 text-base"><CreditCard className="h-5 w-5 text-success" />Pagos</CardTitle><CardDescription>Muestra únicamente formas de pago realmente aceptadas.</CardDescription></CardHeader>
               <CardContent className="space-y-4">
-                <PaymentToggle label="Efectivo" checked={payment.cash} onChange={(cash) => setPayment({ ...payment, cash })} icon={<DollarSign className="h-4 w-4" />} />
-                <PaymentToggle label="Tarjeta" checked={payment.card} onChange={(card) => setPayment({ ...payment, card })} icon={<CreditCard className="h-4 w-4" />} />
-                <PaymentToggle label="Pago en línea" checked={payment.online} onChange={(online) => setPayment({ ...payment, online })} icon={<CreditCard className="h-4 w-4" />} />
+                <div className="grid grid-cols-[1fr_auto_auto] items-center gap-x-6 gap-y-3 rounded-xl border border-border p-4 text-sm">
+                  <span />
+                  <span className="text-xs text-muted-foreground">En local</span>
+                  <span className={cn("text-xs text-muted-foreground", !delivery.enabled && "opacity-40")}>A domicilio</span>
+                  {METHODS.map(({ key, label }) => (
+                    <Fragment key={key}>
+                      <span className="flex items-center gap-2 font-medium">{key === "cash" ? <DollarSign className="h-4 w-4 text-muted-foreground" /> : <CreditCard className="h-4 w-4 text-muted-foreground" />}{label}</span>
+                      <Switch aria-label={`${label} en local`} checked={payment[key]} onCheckedChange={(checked) => setPayment({ ...payment, [key]: checked })} />
+                      <Switch aria-label={`${label} a domicilio`} disabled={!delivery.enabled} checked={payment.delivery[key]} onCheckedChange={(checked) => setPayment({ ...payment, delivery: { ...payment.delivery, [key]: checked } })} />
+                    </Fragment>
+                  ))}
+                </div>
                 <Separator />
                 <MoneyField id="cash-threshold" label="Sólo efectivo en pedidos desde" value={payment.cashOnlyThreshold} onChange={(cashOnlyThreshold) => setPayment({ ...payment, cashOnlyThreshold })} />
                 <div className="flex items-center justify-between gap-4 rounded-xl border border-border p-4"><div><p className="text-sm font-medium">Requerir prepago</p><p className="text-xs text-muted-foreground">Impide confirmar pedidos en efectivo.</p></div><Switch checked={payment.requirePrepayment} onCheckedChange={(requirePrepayment) => setPayment({ ...payment, requirePrepayment })} /></div>
@@ -137,6 +157,10 @@ function MoneyField({ id, label, value, onChange }: { id: string; label: string;
   return <div className="space-y-2"><Label htmlFor={id}>{label}</Label><Input id={id} type="number" min="0" step="0.01" value={value} onChange={(event) => onChange(Number(event.target.value) || 0)} /></div>
 }
 
-function PaymentToggle({ label, checked, onChange, icon }: { label: string; checked: boolean; onChange: (checked: boolean) => void; icon: React.ReactNode }) {
-  return <div className="flex items-center justify-between rounded-xl border border-border p-3"><div className="flex items-center gap-3 text-sm font-medium text-muted-foreground">{icon}<span className="text-foreground">{label}</span></div><Switch checked={checked} onCheckedChange={onChange} /></div>
-}
+type Method = "cash" | "card" | "online"
+const METHODS: Array<{ key: Method; label: string }> = [
+  { key: "cash", label: "Efectivo" },
+  { key: "card", label: "Tarjeta" },
+  { key: "online", label: "Pago en línea" },
+]
+

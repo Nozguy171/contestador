@@ -391,6 +391,7 @@ type BackendBusinessSetting = {
   accept_cash: boolean
   accept_card: boolean
   accept_online: boolean
+  delivery_payment_methods?: Array<"cash" | "card" | "online"> | null
   cash_only_threshold?: string | number | null
   require_prepayment: boolean
   voice_enabled: boolean

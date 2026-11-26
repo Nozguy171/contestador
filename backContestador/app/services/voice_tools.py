@@ -10,7 +10,7 @@ from uuid import uuid4
 from sqlalchemy import or_
 
 from app.models import CallLogToolCall, Category, GeoSettlement, GeoStreet, Product
-from app.services.address_catalog import delivery_coverage_status, resolve_geo_address
+from app.services.address_catalog import delivery_coverage_status, normalize_address_name, resolve_geo_address
 from app.services.orders import (
     OrderValidationError,
     quote_voice_order,
@@ -173,6 +173,8 @@ def _product_payload(product: Product) -> dict[str, Any]:
         option: dict[str, Any] = {"id": item.id, "label": _modifier_label(item), "group": item.group_name}
         if item.price:
             option["price"] = _money(item.price)
+            if item.action == "choice":
+                option["total"] = _money(Decimal(str(product.price)) + Decimal(str(item.price)))
         if item.is_required:
             option["required"] = True
         options.append(option)
@@ -892,12 +894,15 @@ class OrderTools:
                     raise OrderValidationError("La dirección todavía no está confirmada por el cliente.")
                 if isinstance(address_parts, dict):
                     captured = address_state.get("captured") or {}
-                    for key in (
-                        "street", "number", "interior_number", "colony", "city",
-                        "postal_code", "references",
-                    ):
-                        if self._address_text(address_parts, key) != str(captured.get(key) or ""):
-                            raise OrderValidationError("Cambió la dirección; vuelve a resolverla y confirmarla.")
+                    # Only a different house number means a different address; the street may be
+                    # re-spelled by the model, and colonia/references often arrive after resolving.
+                    said_number = self._address_text(address_parts, "number", 40)
+                    if said_number and captured.get("number") and normalize_address_name(said_number) != normalize_address_name(captured["number"]):
+                        raise OrderValidationError("Cambió el número; vuelve a resolver y confirmar la dirección.")
+                    for key in ("interior_number", "colony", "city", "postal_code", "references"):
+                        if not captured.get(key) and self._address_text(address_parts, key):
+                            captured[key] = self._address_text(address_parts, key, 500 if key == "references" else 160)
+                    address_state["captured"] = captured
                 if (
                     self._address_mode() == "enforce" or address_state.get("mode") == "enforce"
                 ) and address_state.get("coverage") != "in_coverage":

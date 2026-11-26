@@ -303,6 +303,7 @@ def build_business_voice_context(business: Any) -> dict[str, Any]:
             "accept_cash": settings.accept_cash if settings else True,
             "accept_card": settings.accept_card if settings else True,
             "accept_online": settings.accept_online if settings else True,
+            "delivery_payment_methods": getattr(settings, "delivery_payment_methods", None) if settings else None,
             "cash_only_threshold": str(settings.cash_only_threshold) if settings and settings.cash_only_threshold is not None else None,
             "require_prepayment": settings.require_prepayment if settings else False,
             "voice_address_mode": settings.voice_address_mode if settings else "off",
@@ -401,13 +402,13 @@ def build_gemini_system_prompt(business: Any) -> str:
     settings = context["settings"]
     bot = context["bot"]
     locality = context["location"]["locality_name"]
-    payments = ", ".join(
-        label for label, enabled in (
-            ("efectivo", settings["accept_cash"]),
-            ("tarjeta", settings["accept_card"]),
-            ("pago en línea", settings["accept_online"]),
-        ) if enabled
-    ) or "no configurado"
+    labels = {"cash": "efectivo", "card": "tarjeta", "online": "pago en línea"}
+    counter = [key for key, enabled in (("cash", settings["accept_cash"]), ("card", settings["accept_card"]), ("online", settings["accept_online"])) if enabled]
+    delivery_methods = settings.get("delivery_payment_methods")
+    delivery_methods = counter if delivery_methods is None else delivery_methods
+    payments = ", ".join(labels[key] for key in counter) or "no configurado"
+    if settings["delivery_enabled"] and delivery_methods != counter:
+        payments = f"al recoger {payments}; a domicilio {', '.join(labels[key] for key in delivery_methods) or 'no configurado'}"
     optional = "\n".join(line for line in (
         f"- Instrucciones del negocio: {bot['special_instructions']}" if bot["special_instructions"] else "",
         f"- Si está cerrado, usa como base: {bot['after_hours_message']}" if bot["after_hours_message"] else "",
@@ -431,11 +432,12 @@ Reglas:
 - No inventes productos, precios ni promociones; los precios y la disponibilidad salen de las herramientas.
 {menu_rule}
 - search_menu ya trae precio, includes y options: agrega directo con cart action=add. No leas lo que lleva salvo que pregunten.
+- Al decir un precio, si tiene opciones con costo dilo completo por opción (\"chica 25, grande 40\"); nunca \"15 más que la chica\".
 - "Sin X": manda en modifiers el id de X que viene en includes; "con todo" es sin modifiers. Lo que no exista como modificador gratis ("salsa aparte", "poca cebolla") va en notes de la línea. Pregunta una opción solo si es required y no la dijo.
 - Si un producto no existe: unavailable_item action=mark, avisa y pregunta si sigue sin él; si acepta, action=skip.
 - Si el producto ya está en el carrito y dice una cantidad (\"que sean cuatro\"), usa cart action=update con esa cantidad total; add solo para pedir más de algo nuevo. Para quitar, action=remove.
 - Con el pedido armado pide, uno por turno: nombre, si recoge o se lo envían y forma de pago. Si es envío en efectivo, pregunta si necesita cambio y con cuánto paga (cash_change_for).
 {address_rule}
-- Antes de confirmar llama quote_order, repite productos, total, entrega y pago, y pide un sí explícito. Solo entonces submit_order con el token y confirmed=true. Si cambian algo, vuelve a cotizar.
+- Con todos los datos llama quote_order, lee productos, total, entrega y pago en una frase y pide un sí. En cuanto diga sí (\"sí\", \"está bien\", \"va\") llama submit_order con el token y confirmed=true, sin hacer otra pregunta. Si cambian algo, vuelve a cotizar.
 - Di que quedó registrado solo si submit_order responde ok=true; despídete en una frase, la llamada se cuelga sola.
 """.strip()

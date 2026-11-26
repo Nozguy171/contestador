@@ -174,7 +174,7 @@ class CompactPayloadTests(unittest.TestCase):
                                   modifiers=[mod(1, "Cebolla", "remove"), mod(2, "Grande", "choice", "10", True)])
         payload = _product_payload(product)
         self.assertEqual(payload["includes"], {"Cebolla": 1})
-        self.assertEqual(payload["options"], [{"id": 2, "label": "Grande", "group": "G", "price": "10.00", "required": True}])
+        self.assertEqual(payload["options"], [{"id": 2, "label": "Grande", "group": "G", "price": "10.00", "total": "35.00", "required": True}])
         self.assertNotIn("description", payload)
         self.assertNotIn("aliases", payload)
 

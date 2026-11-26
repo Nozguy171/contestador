@@ -106,6 +106,7 @@ class BusinessSetting(TimestampMixin, SerializerMixin, db.Model):
     accept_cash = db.Column(db.Boolean, nullable=False, default=True, server_default=db.true())
     accept_card = db.Column(db.Boolean, nullable=False, default=True, server_default=db.true())
     accept_online = db.Column(db.Boolean, nullable=False, default=True, server_default=db.true())
+    delivery_payment_methods = db.Column(JSON_VARIANT, nullable=True)
     cash_only_threshold = db.Column(db.Numeric(10, 2), nullable=True)
     require_prepayment = db.Column(db.Boolean, nullable=False, default=False, server_default=db.false())
     voice_enabled = db.Column(db.Boolean, nullable=False, default=True, server_default=db.true())

@@ -255,6 +255,7 @@ def upsert_settings():
         "accept_cash",
         "accept_card",
         "accept_online",
+        "delivery_payment_methods",
         "cash_only_threshold",
         "require_prepayment",
         "voice_enabled",
@@ -274,6 +275,11 @@ def upsert_settings():
                 or data[field] not in {"off", "shadow", "candidate", "enforce"}
             ):
                 return error("El modo de resolución de domicilios no es válido.", 400)
+            if field == "delivery_payment_methods" and data[field] is not None and (
+                not isinstance(data[field], list)
+                or not set(data[field]) <= {"cash", "card", "online"}
+            ):
+                return error("Los métodos de pago a domicilio no son válidos.", 400)
             if field == "timezone":
                 try:
                     ZoneInfo(str(data[field]))
