@@ -76,6 +76,8 @@ class VoiceRuntimeConfig:
     voice_end_of_speech_sensitivity: str
     voice_prefix_padding_ms: int
     voice_silence_duration_ms: int
+    voice_context_trigger_tokens: int = 10000
+    voice_context_target_tokens: int = 6000
 
     @classmethod
     def from_app_config(cls, config: Any, business: Any = None) -> "VoiceRuntimeConfig":
@@ -106,9 +108,11 @@ class VoiceRuntimeConfig:
             voice_status_path=config.get("VOICE_STATUS_PATH", "/api/v1/voice/twilio/status"),
             voice_stream_token_ttl_seconds=int(config.get("VOICE_STREAM_TOKEN_TTL_SECONDS", 300)),
             voice_start_of_speech_sensitivity=config.get("VOICE_START_OF_SPEECH_SENSITIVITY", "START_SENSITIVITY_HIGH"),
-            voice_end_of_speech_sensitivity=config.get("VOICE_END_OF_SPEECH_SENSITIVITY", "END_SENSITIVITY_LOW"),
+            voice_end_of_speech_sensitivity=config.get("VOICE_END_OF_SPEECH_SENSITIVITY", "END_SENSITIVITY_HIGH"),
             voice_prefix_padding_ms=int(config.get("VOICE_PREFIX_PADDING_MS", 300)),
             voice_silence_duration_ms=int(config.get("VOICE_SILENCE_DURATION_MS", 700)),
+            voice_context_trigger_tokens=int(config.get("VOICE_CONTEXT_TRIGGER_TOKENS", 10000)),
+            voice_context_target_tokens=int(config.get("VOICE_CONTEXT_TARGET_TOKENS", 6000)),
         )
 
     @property
@@ -415,7 +419,7 @@ def build_gemini_system_prompt(business: Any) -> str:
     address_rule = ADDRESS_MODE_RULES.get(settings["voice_address_mode"], ADDRESS_MODE_RULES["off"]) if settings["delivery_enabled"] else "- No hay entrega a domicilio, solo para recoger."
 
     return f"""
-Eres quien contesta el teléfono de {context['business_name']}{f' en {locality}' if locality else ''}. Hablas español de México, {TONE_LABELS.get(bot['tone'], 'tono amable')}, como una persona: máximo unas 15 palabras por respuesta (salvo al leer el pedido) y una pregunta a la vez.
+Eres quien contesta el teléfono de {context['business_name']}{f' en {locality}' if locality else ''}. Hablas español de México, {TONE_LABELS.get(bot['tone'], 'tono amable')}, como una persona: máximo unas 15 palabras por respuesta (salvo al leer el pedido). Junta lo que va junto en una sola pregunta (\"¿cuántos y de maíz o harina?\") y nunca repitas una pregunta ya contestada.
 {_today_hours_line(business, context)} Entrega a domicilio: {'sí' if settings['delivery_enabled'] else 'no'}. Pagos: {payments}.
 Para horario completo, dirección del negocio, zonas y costo de envío, mínimos, promociones, políticas o preguntas frecuentes llama get_business_info; no inventes esos datos.
 {optional}

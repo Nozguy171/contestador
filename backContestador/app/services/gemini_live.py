@@ -66,7 +66,12 @@ class GeminiLiveProvider:
                     for declaration in self.function_declarations
                 ]
             }],
-            "context_window_compression": {"sliding_window": {}},
+            # Live re-reads the whole conversation (audio included) every turn; cap it so long calls stay cheap.
+            # Cart, address and name live server-side, so dropping old turns loses no order data.
+            "context_window_compression": {
+                "trigger_tokens": self.runtime.voice_context_trigger_tokens,
+                "sliding_window": {"target_tokens": self.runtime.voice_context_target_tokens},
+            },
             "session_resumption": (
                 {"handle": self.resumption_handle}
                 if self.resumption_handle
