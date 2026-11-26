@@ -293,7 +293,11 @@ def _name_matches(query: str, candidates: list[Any], *, threshold: float, limit:
     scored = []
     for item in candidates:
         candidate = item.normalized_name
-        score = 1.0 if query == candidate else SequenceMatcher(None, query, candidate).ratio()
+        # "California Residencial" vs "Residencial California": compare with words sorted too.
+        score = 1.0 if query == candidate else max(
+            SequenceMatcher(None, query, candidate).ratio(),
+            SequenceMatcher(None, " ".join(sorted(query.split())), " ".join(sorted(candidate.split()))).ratio(),
+        )
         if score >= threshold:
             scored.append((item, score))
     return sorted(scored, key=lambda row: (-row[1], row[0].name.casefold(), row[0].id))[:limit]

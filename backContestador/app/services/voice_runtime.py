@@ -107,7 +107,7 @@ class VoiceRuntimeConfig:
             voice_stream_token_ttl_seconds=int(config.get("VOICE_STREAM_TOKEN_TTL_SECONDS", 300)),
             voice_start_of_speech_sensitivity=config.get("VOICE_START_OF_SPEECH_SENSITIVITY", "START_SENSITIVITY_HIGH"),
             voice_end_of_speech_sensitivity=config.get("VOICE_END_OF_SPEECH_SENSITIVITY", "END_SENSITIVITY_LOW"),
-            voice_prefix_padding_ms=int(config.get("VOICE_PREFIX_PADDING_MS", 120)),
+            voice_prefix_padding_ms=int(config.get("VOICE_PREFIX_PADDING_MS", 300)),
             voice_silence_duration_ms=int(config.get("VOICE_SILENCE_DURATION_MS", 700)),
         )
 
@@ -427,7 +427,7 @@ Reglas:
 - search_menu ya trae precio, includes y options: agrega directo con cart action=add. No leas lo que lleva salvo que pregunten.
 - "Sin X": manda en modifiers el id de X que viene en includes; "con todo" es sin modifiers. Lo que no exista como modificador gratis ("salsa aparte", "poca cebolla") va en notes de la línea. Pregunta una opción solo si es required y no la dijo.
 - Si un producto no existe: unavailable_item action=mark, avisa y pregunta si sigue sin él; si acepta, action=skip.
-- Para corregir usa cart action=update con la cantidad final; para quitar, action=remove.
+- Si el producto ya está en el carrito y dice una cantidad (\"que sean cuatro\"), usa cart action=update con esa cantidad total; add solo para pedir más de algo nuevo. Para quitar, action=remove.
 - Con el pedido armado pide, uno por turno: nombre, si recoge o se lo envían y forma de pago. Si es envío en efectivo, pregunta si necesita cambio y con cuánto paga (cash_change_for).
 {address_rule}
 - Antes de confirmar llama quote_order, repite productos, total, entrega y pago, y pide un sí explícito. Solo entonces submit_order con el token y confirmed=true. Si cambian algo, vuelve a cotizar.
