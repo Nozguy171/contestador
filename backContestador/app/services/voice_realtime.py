@@ -17,7 +17,7 @@ from app.services.audio_bridge import AudioBridge
 from app.services.customers import customer_voice_profile, get_or_create_customer
 from app.services.gemini_live import GeminiLiveProvider
 from app.services.twilio_voice import TwilioVoiceAdapter
-from app.services.voice_runtime import VoiceRuntimeConfig, build_caller_context, build_gemini_system_prompt
+from app.services.voice_runtime import VoiceRuntimeConfig, build_adaptation_phrases, build_caller_context, build_gemini_system_prompt
 from app.services.voice_tools import OrderTools, record_voice_tool_call, voice_function_declarations
 from app.utils.phone import normalize_phone_number
 
@@ -289,6 +289,7 @@ class TwilioGeminiBridge:
                     runtime=self.runtime,
                     system_prompt=system_prompt,
                     function_declarations=voice_function_declarations(self.business),
+                    adaptation_phrases=build_adaptation_phrases(self.business),
                 )
                 tools = OrderTools(
                     session=self.session,

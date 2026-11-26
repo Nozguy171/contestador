@@ -341,7 +341,7 @@ def resolve_geo_address(*, business, street: str, colony: str, city: str | None 
         GeoSettlement.locality_code.in_(locality_codes),
     ).all()
     road_matches = _name_matches(street_query, roads, threshold=0.76, limit=6)
-    settlement_matches = _name_matches(colony_query, settlements, threshold=0.82, limit=6)
+    settlement_matches = _name_matches(colony_query, settlements, threshold=0.82, limit=6) if colony_query else []
     candidates = []
     localities_by_code = {row.locality_code: row.name for row in locality_rows}
     for road, road_score in road_matches:
@@ -368,6 +368,24 @@ def resolve_geo_address(*, business, street: str, colony: str, city: str | None 
     for item in candidates:
         unique.setdefault((item["street_name"].casefold(), item["settlement_name"].casefold()), item)
     candidates = list(unique.values())[:5]
+    if not candidates and road_matches:
+        # Street + number is enough to deliver: a colonia we can't match (or none said) must not block it.
+        street_only: dict[str, dict[str, Any]] = {}
+        for road, road_score in road_matches:
+            street_only.setdefault(road.name.casefold(), {
+                "street_id": road.id,
+                "street_type": road.street_type,
+                "street_name": road.name,
+                "settlement_id": None,
+                "settlement_key": None,
+                "settlement_type": None,
+                "settlement_name": None,
+                "locality_code": road.locality_code,
+                "locality_name": localities_by_code.get(road.locality_code),
+                "score": round(road_score, 3),
+                "match": "exact" if road_score == 1.0 else "fuzzy_candidate",
+            })
+        candidates = list(street_only.values())[:5]
     if not candidates:
         status = "no_match"
     elif len(candidates) == 1 and candidates[0]["match"] == "exact":
@@ -378,6 +396,9 @@ def resolve_geo_address(*, business, street: str, colony: str, city: str | None 
         status = "ambiguous"
 
     for candidate in candidates:
+        if not candidate["settlement_key"]:
+            candidate["coverage"] = "unknown"
+            continue
         candidate["coverage"] = delivery_coverage_status(
             business=business,
             settlement_key=candidate["settlement_key"],

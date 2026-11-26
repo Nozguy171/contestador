@@ -67,7 +67,7 @@ VOICE_FUNCTION_DECLARATIONS: list[dict[str, Any]] = [
         "parameters": {
             "type": "object",
             "properties": {k: {"type": "string"} for k in ("street", "number", "interior_number", "colony", "city", "postal_code", "references")},
-            "required": ["street", "number", "colony"],
+            "required": ["street", "number"],
         },
     },
     {
@@ -76,7 +76,7 @@ VOICE_FUNCTION_DECLARATIONS: list[dict[str, Any]] = [
         "parameters": {
             "type": "object",
             "properties": {"street_id": {"type": "integer"}, "settlement_id": {"type": "integer"}, "confirmed": {"type": "boolean"}},
-            "required": ["street_id", "settlement_id", "confirmed"],
+            "required": ["street_id", "confirmed"],
         },
     },
     {
@@ -265,8 +265,8 @@ def _format_delivery_address(captured: dict[str, Any], selected: dict[str, Any] 
     street = " ".join(part for part in (street_type, street_name) if part)
     number = str(captured.get("number") or "").strip()
     interior = str(captured.get("interior_number") or "").strip()
-    colony_name = selected.get("settlement_name") if selected else captured.get("colony")
-    colony_type = (selected.get("settlement_type") or "").capitalize() if selected else None
+    colony_name = (selected.get("settlement_name") if selected else None) or captured.get("colony")
+    colony_type = (selected.get("settlement_type") or "").capitalize() if selected and selected.get("settlement_name") else None
     colony = " ".join(part for part in (colony_type, colony_name) if part)
     locality = (
         selected.get("locality_name") if selected else None
@@ -275,7 +275,7 @@ def _format_delivery_address(captured: dict[str, Any], selected: dict[str, Any] 
     if interior:
         pieces[0] += f", interior {interior}"
     # Catalog colonias already carry their type ("Fraccionamiento Los Pinos").
-    pieces.extend([colony if colony_type else f"colonia {colony}".strip(), locality])
+    pieces.extend([colony if colony_type else (f"colonia {colony}" if colony else ""), locality])
     address = ", ".join(part for part in pieces if part)
     references = str(captured.get("references") or "").strip()
     if references:
@@ -296,7 +296,7 @@ def _structured_address(
         "delivery_exterior_number": captured.get("number"),
         "delivery_interior_number": captured.get("interior_number") or None,
         "delivery_settlement_type": selected.get("settlement_type") if selected else None,
-        "delivery_settlement_name": selected.get("settlement_name") if selected else captured.get("colony"),
+        "delivery_settlement_name": (selected.get("settlement_name") if selected else None) or captured.get("colony") or None,
         "delivery_postal_code": captured.get("postal_code") or None,
         "delivery_locality": (
             selected.get("locality_name") if selected else None
@@ -713,8 +713,8 @@ class OrderTools:
             "postal_code": self._address_text(args, "postal_code", 10),
             "references": self._address_text(args, "references", 500),
         }
-        if not captured["street"] or not captured["number"] or not captured["colony"]:
-            raise OrderValidationError("Se requiere la calle, número exterior y colonia para resolver el domicilio.")
+        if not captured["street"] or not captured["number"]:
+            raise OrderValidationError("Se requiere la calle y el número exterior para resolver el domicilio.")
         result = resolve_geo_address(
             business=self.business,
             street=captured["street"],
@@ -768,7 +768,7 @@ class OrderTools:
             raise OrderValidationError("Primero resuelve el domicilio con el catálogo vigente.")
         try:
             street_id = int(args.get("street_id"))
-            settlement_id = int(args.get("settlement_id"))
+            settlement_id = int(args["settlement_id"]) if args.get("settlement_id") not in (None, "", 0) else None
         except (TypeError, ValueError) as exc:
             raise OrderValidationError("El candidato de domicilio es inválido.") from exc
         selected = next(
@@ -791,12 +791,15 @@ class OrderTools:
         settlement = GeoSettlement.query.filter_by(
             id=settlement_id,
             catalog_version_id=self.business.geo_catalog_version_id,
-        ).first()
+        ).first() if settlement_id else None
         if (
-            not street or not settlement
-            or street.locality_code != settlement.locality_code
+            not street
             or street.locality_code != selected.get("locality_code")
-            or settlement.source_key != selected.get("settlement_key")
+            or (settlement_id and (
+                not settlement
+                or street.locality_code != settlement.locality_code
+                or settlement.source_key != selected.get("settlement_key")
+            ))
         ):
             raise OrderValidationError("El catálogo cambió; vuelve a resolver el domicilio.")
         captured = state.get("captured") or {}
@@ -832,12 +835,15 @@ class OrderTools:
         settlement = GeoSettlement.query.filter_by(
             id=selected.get("settlement_id"),
             catalog_version_id=self.business.geo_catalog_version_id,
-        ).first()
+        ).first() if selected.get("settlement_id") else None
         if (
-            not street or not settlement
-            or street.locality_code != settlement.locality_code
+            not street
             or street.locality_code != selected.get("locality_code")
-            or settlement.source_key != selected.get("settlement_key")
+            or (selected.get("settlement_id") and (
+                not settlement
+                or street.locality_code != settlement.locality_code
+                or settlement.source_key != selected.get("settlement_key")
+            ))
         ):
             raise OrderValidationError("El catálogo cambió; vuelve a resolver el domicilio.")
         state["coverage"] = delivery_coverage_status(
@@ -845,7 +851,7 @@ class OrderTools:
             settlement_key=settlement.source_key,
             locality_code=settlement.locality_code,
             catalog_version_id=self.business.geo_catalog_version_id,
-        )
+        ) if settlement else "unknown"
         selected["coverage"] = state["coverage"]
         state["selected"] = selected
         self.session.checkout["delivery_address_resolution"] = state
