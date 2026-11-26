@@ -340,7 +340,7 @@ def resolve_geo_address(*, business, street: str, colony: str, city: str | None 
         GeoSettlement.catalog_version_id == version.id,
         GeoSettlement.locality_code.in_(locality_codes),
     ).all()
-    road_matches = _name_matches(street_query, roads, threshold=0.76, limit=6)
+    road_matches = _name_matches(street_query, roads, threshold=0.7, limit=6)
     settlement_matches = _name_matches(colony_query, settlements, threshold=0.82, limit=6) if colony_query else []
     candidates = []
     localities_by_code = {row.locality_code: row.name for row in locality_rows}

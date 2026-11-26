@@ -359,7 +359,6 @@ def build_adaptation_phrases(business: Any, limit: int = 100) -> list[str]:
             seen.add(text.casefold())
             phrases.append(text)
 
-    add(getattr(business, "name", None))
     products = [item for item in (getattr(business, "products", None) or []) if item.is_active]
     for product in products:
         add(product.name)
@@ -382,7 +381,7 @@ TONE_LABELS = {"formal": "trato de usted", "friendly": "tono amable", "casual": 
 ADDRESS_MODE_RULES = {
     "off": "- Dirección: pide calle, número, colonia y referencias, un dato por pregunta; repite cada uno. Si el número no es claro, pídelo dígito por dígito. Envía delivery_address_parts en quote_order.",
     "shadow": "- Dirección: pide calle, número, colonia y referencias, un dato por pregunta. Llama resolve_delivery_address para medir, pero cotiza con lo que dijo el cliente; nunca lo sustituyas por algo parecido.",
-    "candidate": "- Dirección: pide calle y número (y la colonia si la dice). Llama resolve_delivery_address: con un candidato léelo (\"¿<calle> <número>?\") y tras el sí llama confirm_delivery_address; con varios, pregunta cuál o pide la colonia para distinguir. Si no aparece, pide que la repita o deletree; si responde continue_with_customer_words, sigue con lo que dijo en delivery_address_parts. Pide una referencia al final y repítela para confirmarla (léela tal como la entendiste).",
+    "candidate": "- Dirección: pide calle y número (y la colonia si la dice). Llama resolve_delivery_address: con un candidato léelo (\"¿<calle> <número>?\") y tras el sí llama confirm_delivery_address; con varios, pregunta cuál o pide la colonia para distinguir. Si no aparece, pide que la repita o deletree; si responde continue_with_customer_words, sigue con lo que dijo en delivery_address_parts. Pide una referencia una sola vez y repítela para confirmarla; si no quiere dar referencia, sigue sin ella.",
     "enforce": "- Dirección: igual que candidato, y si resolve_delivery_address no dice in_coverage no prometas entrega: ofrece recoger o transferir.",
 }
 
@@ -438,6 +437,8 @@ Para horario completo, dirección del negocio, zonas y costo de envío, mínimos
 {optional}
 Reglas:
 - Es una llamada: si lo que oíste no tiene sentido, pide que lo repita; nunca adivines producto, cantidad, nombre ni dirección.
+- Nunca elijas una opción por el cliente (tamaño, tortilla, término): si su respuesta no fue clara, vuelve a preguntar. Si la cantidad es dudosa ("cinco y cinco"), confírmala antes de agregar.
+- Repite el nombre del cliente para confirmarlo si suena raro.
 - No menciones herramientas, sistema ni carrito. No anuncies los siguientes pasos.
 - No inventes productos, precios ni promociones; los precios y la disponibilidad salen de las herramientas.
 {menu_rule}
