@@ -261,12 +261,12 @@ class MenuResolver:
 
 def _format_delivery_address(captured: dict[str, Any], selected: dict[str, Any] | None = None) -> str:
     street_name = selected.get("street_name") if selected else captured.get("street")
-    street_type = selected.get("street_type") if selected else None
+    street_type = (selected.get("street_type") or "").capitalize() if selected else None
     street = " ".join(part for part in (street_type, street_name) if part)
     number = str(captured.get("number") or "").strip()
     interior = str(captured.get("interior_number") or "").strip()
     colony_name = selected.get("settlement_name") if selected else captured.get("colony")
-    colony_type = selected.get("settlement_type") if selected else None
+    colony_type = (selected.get("settlement_type") or "").capitalize() if selected else None
     colony = " ".join(part for part in (colony_type, colony_name) if part)
     locality = (
         selected.get("locality_name") if selected else None
@@ -274,7 +274,8 @@ def _format_delivery_address(captured: dict[str, Any], selected: dict[str, Any] 
     pieces = [f"{street} {number}".strip()]
     if interior:
         pieces[0] += f", interior {interior}"
-    pieces.extend([f"colonia {colony}".strip(), locality])
+    # Catalog colonias already carry their type ("Fraccionamiento Los Pinos").
+    pieces.extend([colony if colony_type else f"colonia {colony}".strip(), locality])
     address = ", ".join(part for part in pieces if part)
     references = str(captured.get("references") or "").strip()
     if references:
@@ -732,20 +733,30 @@ class OrderTools:
             "confirmed": False,
             "selected": None,
         }
+        if result["status"] == "no_match":
+            self.session.checkout["address_misses"] = int(self.session.checkout.get("address_misses", 0)) + 1
         if self.session.checkout.get("delivery_address_resolution") != address_state:
             self.session.checkout["delivery_address_resolution"] = address_state
             self.session.cart_changed()
             self._persist()
-        return {
+        response: dict[str, Any] = {
             "ok": True,
             "status": result["status"],
-            "coverage": result.get("coverage", "unknown"),
-            "candidates": result.get("candidates", []),
-            "localities": result.get("localities", []),
-            "catalog_edition": result.get("catalog_edition"),
-            "confirmation_required": mode in {"candidate", "enforce"},
-            "numbers_preserved_verbatim": True,
+            "candidates": [
+                {
+                    "street_id": item["street_id"],
+                    "settlement_id": item["settlement_id"],
+                    "street": " ".join(part for part in (item.get("street_type"), item["street_name"]) if part),
+                    "colony": item["settlement_name"],
+                    "coverage": item.get("coverage"),
+                }
+                for item in result.get("candidates", [])[:3]
+            ],
         }
+        # A street missing from the catalog (new subdivision) must not block the order forever.
+        if result["status"] == "no_match" and self.session.checkout.get("address_misses", 0) >= 2:
+            response["continue_with_customer_words"] = True
+        return response
 
     def _confirm_delivery_address(self, args: dict[str, Any]) -> dict[str, Any]:
         if self._address_mode() not in {"candidate", "enforce"}:
@@ -753,7 +764,7 @@ class OrderTools:
         if args.get("confirmed") is not True:
             raise OrderValidationError("El cliente debe confirmar el domicilio completo en voz alta.")
         state = self.session.checkout.get("delivery_address_resolution") or {}
-        if state.get("status") not in {"exact_match", "ambiguous"}:
+        if state.get("status") not in {"exact_match", "single_candidate", "ambiguous"}:
             raise OrderValidationError("Primero resuelve el domicilio con el catálogo vigente.")
         try:
             street_id = int(args.get("street_id"))
@@ -861,7 +872,12 @@ class OrderTools:
         address_state = self.session.checkout.get("delivery_address_resolution") or {}
         address_components = None
         if order_type == "delivery":
-            if (
+            unverified_fallback = (
+                self._address_mode() == "candidate"
+                and not address_state.get("confirmed")
+                and int(self.session.checkout.get("address_misses", 0)) >= 2
+            )
+            if not unverified_fallback and (
                 self._address_mode() in {"candidate", "enforce"}
                 or address_state.get("mode") in {"candidate", "enforce"}
             ):

@@ -183,6 +183,19 @@ class CompactPayloadTests(unittest.TestCase):
             OrderTools.__new__(OrderTools)._cart({"action": "explode"})
 
 
+class SepomexTests(unittest.TestCase):
+    def test_settlements_map_to_inegi_locality_by_city(self):
+        from app.services.address_catalog import _sepomex_settlements
+        text = (
+            "El Catálogo Nacional de Códigos Postales...\n"
+            "d_codigo|d_asenta|d_tipo_asenta|D_mnpio|d_estado|d_ciudad|d_CP|c_estado|c_oficina|c_CP|c_tipo_asenta|c_mnpio|id_asenta_cpcons|d_zona|c_cve_ciudad\n"
+            "21000|Pueblo Nuevo|Colonia|Mexicali|Baja California|Mexicali|21001|02|21001||09|002|0001|Urbano|01\n"
+            "22000|Zona Centro|Colonia|Tijuana|Baja California|Tijuana|22001|02|22001||09|004|0001|Urbano|02\n"
+        )
+        rows = _sepomex_settlements(text, "002", {"0001": {"normalized_name": "mexicali"}})
+        self.assertEqual([(r["name"], r["locality_code"]) for r in rows.values()], [("Pueblo Nuevo", "0001")])
+
+
 class ToolSelectionTests(unittest.TestCase):
     def names(self, **settings):
         from app.services.voice_tools import voice_function_declarations

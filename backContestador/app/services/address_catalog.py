@@ -14,6 +14,8 @@ from app.models import GeoCatalogVersion, GeoLocality, GeoSettlement, GeoStreet
 
 
 INEGI_BASE = "https://gaia.inegi.org.mx/wscatgeo/v2"
+SEPOMEX_URL = "https://www.correosdemexico.gob.mx/SSLServicios/ConsultaCP/CodigoPostal_Exportar.aspx"
+SEPOMEX_ATTRIBUTION = "Catálogo Nacional de Códigos Postales, Correos de México (uso interno para validar domicilios)."
 INEGI_ATTRIBUTION = (
     "Fuente: Instituto Nacional de Estadística y Geografía (INEGI), "
     "Catálogo Único de Claves Geoestadísticas. Datos consultados para referencia; "
@@ -136,6 +138,49 @@ def delivery_coverage_status(
     return "in_coverage" if str(settlement_key) in configured_keys else "out_of_coverage"
 
 
+def _fetch_sepomex_state(entity_code: str) -> str:
+    """Download one state's postal catalog (pipe-delimited, latin-1) through Correos' export form."""
+    import http.cookiejar
+    import urllib.parse
+
+    opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+    html = opener.open(SEPOMEX_URL, timeout=40).read().decode("utf-8", "replace")
+    form = dict(re.findall(r'<input type="hidden" name="([^"]+)" id="[^"]*" value="([^"]*)"', html))
+    form.update({"cboEdo": entity_code, "rblTipo": "txt", "btnDescarga.x": "10", "btnDescarga.y": "10"})
+    raw = opener.open(SEPOMEX_URL, urllib.parse.urlencode(form).encode(), timeout=90).read(32 * 1024 * 1024)
+    return raw.decode("latin-1")
+
+
+def _sepomex_settlements(text: str, municipality_code: str, localities: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    """Settlements of one municipality from SEPOMEX, mapped to INEGI locality codes by name."""
+    lines = text.splitlines()
+    header_index = next((i for i, line in enumerate(lines[:5]) if line.startswith("d_codigo|")), None)
+    if header_index is None:
+        raise ValueError("SEPOMEX devolvió un formato inesperado.")
+    header = lines[header_index].split("|")
+    by_name = {row["normalized_name"]: code for code, row in localities.items()}
+    output: dict[str, dict[str, Any]] = {}
+    for line in lines[header_index + 1:]:
+        row = dict(zip(header, line.split("|")))
+        if row.get("c_mnpio") != municipality_code:
+            continue
+        name = (row.get("d_asenta") or "").strip()
+        normalized = normalize_address_name(name)
+        city = normalize_address_name(row.get("d_ciudad") or "")
+        locality_code = by_name.get(city) or by_name.get(normalized)
+        if not name or not normalized or not locality_code:
+            continue
+        source_key = f"CP{row.get('d_codigo', '')}-{row.get('id_asenta_cpcons', '')}"[:32]
+        output[source_key] = {
+            "locality_code": locality_code,
+            "source_key": source_key,
+            "name": name[:200],
+            "normalized_name": normalized[:200],
+            "settlement_type": (row.get("d_tipo_asenta") or "")[:40] or None,
+        }
+    return output
+
+
 def import_inegi_address_catalog(
     *,
     entity_code: str,
@@ -177,6 +222,14 @@ def import_inegi_address_catalog(
                         "name": locality_name[:160],
                         "normalized_name": normalize_address_name(locality_name)[:160],
                     }
+    # INEGI does not publish every municipality's settlements (Mexicali is missing); SEPOMEX fills that gap.
+    settlements_source = "INEGI"
+    if not data["settlements"] and localities:
+        sepomex_text = _fetch_sepomex_state(entity_code)
+        raw_payloads.append(sepomex_text.encode("utf-8"))
+        data["settlements"] = _sepomex_settlements(sepomex_text, municipality_code, localities)
+        settlements_source = "SEPOMEX"
+        urls["settlements"] = SEPOMEX_URL
     if not localities or not data["streets"] or not data["settlements"]:
         raise ValueError("INEGI devolvió un catálogo vacío o incompleto; no se reemplazaron datos.")
 
@@ -197,7 +250,7 @@ def import_inegi_address_catalog(
             municipality_name=municipality_name,
             checksum_sha256=checksum,
             source_url=";".join(urls.values()),
-            attribution=INEGI_ATTRIBUTION,
+            attribution=INEGI_ATTRIBUTION if settlements_source == "INEGI" else f"{INEGI_ATTRIBUTION} {SEPOMEX_ATTRIBUTION}",
         )
         db.session.add(catalog)
         db.session.flush()
@@ -206,7 +259,7 @@ def import_inegi_address_catalog(
         catalog.municipality_name = municipality_name or catalog.municipality_name
         catalog.checksum_sha256 = checksum
         catalog.source_url = ";".join(urls.values())
-        catalog.attribution = INEGI_ATTRIBUTION
+        catalog.attribution = INEGI_ATTRIBUTION if settlements_source == "INEGI" else f"{INEGI_ATTRIBUTION} {SEPOMEX_ATTRIBUTION}"
         db.session.query(GeoLocality).filter_by(catalog_version_id=catalog.id).delete(synchronize_session=False)
         db.session.query(GeoStreet).filter_by(catalog_version_id=catalog.id).delete(synchronize_session=False)
         db.session.query(GeoSettlement).filter_by(catalog_version_id=catalog.id).delete(synchronize_session=False)
@@ -217,7 +270,8 @@ def import_inegi_address_catalog(
         (GeoStreet, "streets"),
         (GeoSettlement, "settlements"),
     ):
-        rows = [dict(row, catalog_version_id=catalog.id) for row in data[key].values()]
+        columns = set(model.__table__.columns.keys())
+        rows = [{k: v for k, v in dict(row, catalog_version_id=catalog.id).items() if k in columns} for row in data[key].values()]
         _bulk_insert(model, rows)
     db.session.commit()
     return {
@@ -229,7 +283,7 @@ def import_inegi_address_catalog(
         "localities": len(localities),
         "streets": len(data["streets"]),
         "settlements": len(data["settlements"]),
-        "source": "INEGI",
+        "source": "INEGI" if settlements_source == "INEGI" else "INEGI + SEPOMEX",
     }
 
 
@@ -272,6 +326,8 @@ def resolve_geo_address(*, business, street: str, colony: str, city: str | None 
 
     street_query = normalize_address_name(street)
     colony_query = normalize_address_name(colony)
+    # People say "colonia Nueva" / "fraccionamiento Los Pinos"; the catalog stores the bare name.
+    colony_query = re.sub(r"^(colonia|col|fraccionamiento|fracc|barrio|ejido|residencial|unidad habitacional)\s+", "", colony_query)
     roads = GeoStreet.query.filter(
         GeoStreet.catalog_version_id == version.id,
         GeoStreet.locality_code.in_(locality_codes),
@@ -303,15 +359,17 @@ def resolve_geo_address(*, business, street: str, colony: str, city: str | None 
                 "match": "exact" if road_score == settlement_score == 1.0 else "fuzzy_candidate",
             })
     candidates.sort(key=lambda item: (-item["score"], item["street_name"].casefold(), item["settlement_name"].casefold()))
-    candidates = candidates[:5]
+    # The same street name appears once per segment and colonias once per postal code: keep one per name pair.
+    unique: dict[tuple[str, str], dict[str, Any]] = {}
+    for item in candidates:
+        unique.setdefault((item["street_name"].casefold(), item["settlement_name"].casefold()), item)
+    candidates = list(unique.values())[:5]
     if not candidates:
         status = "no_match"
-    elif (
-        len(candidates) == 1
-        and candidates[0]["match"] == "exact"
-        and road_matches[0][1] == settlement_matches[0][1] == 1.0
-    ):
+    elif len(candidates) == 1 and candidates[0]["match"] == "exact":
         status = "exact_match"
+    elif candidates[0]["score"] >= 0.9 and (len(candidates) == 1 or candidates[0]["score"] - candidates[1]["score"] >= 0.06):
+        status = "single_candidate"
     else:
         status = "ambiguous"
 
