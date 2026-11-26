@@ -4,6 +4,7 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "
 import { Button } from "@/components/ui/button"
 import { StatusBadge } from "@/components/dashboard/status-badge"
 import { OrderProgress } from "@/components/orders/order-progress"
+import { AddressMap } from "@/components/orders/address-map"
 import { Separator } from "@/components/ui/separator"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import type { Order, OrderStatus } from "@/lib/types"
@@ -133,6 +134,9 @@ export function OrderDetailDrawer({ order, open, onOpenChange, onStatusChange, i
                 <h4 className="mb-2 text-sm font-medium text-foreground">Dirección de entrega</h4>
                 <div className="rounded-xl border border-border bg-card p-3">
                   <p className="text-sm text-muted-foreground">{order.deliveryAddress}</p>
+                </div>
+                <div className="mt-2">
+                  <AddressMap address={order.deliveryAddress} />
                 </div>
               </div>
             ) : null}
