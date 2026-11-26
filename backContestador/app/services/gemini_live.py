@@ -106,11 +106,14 @@ class GeminiLiveProvider:
             audio=types.Blob(data=pcm_16k, mime_type="audio/pcm;rate=16000")
         )
 
-    async def start_greeting(self, session: Any, welcome_message: str) -> None:
+    async def start_greeting(self, session: Any, welcome_message: str, customer_name: str | None = None) -> None:
         instruction = (
             "La llamada acaba de conectarse. Saluda ahora al cliente en voz alta y abre la conversación. "
             f"Usa este mensaje como base: {welcome_message}"
         )
+        if customer_name and customer_name != "Cliente telefónico":
+            # Returning caller: greet by name (another person may use the phone, so keep it light).
+            instruction += f" Ya nos ha llamado y se llama {customer_name}: salúdalo por su nombre, por ejemplo \"¡Hola, {customer_name}!\"."
         await session.send_client_content(
             turns={"role": "user", "parts": [{"text": instruction}]},
             turn_complete=True,

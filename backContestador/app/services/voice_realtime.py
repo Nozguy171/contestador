@@ -279,11 +279,12 @@ class TwilioGeminiBridge:
                 self._save_voice_metrics()
                 db.session.commit()
 
+                caller_profile = customer_voice_profile(business_id=self.business.id, phone_number=self.session.caller_phone)
                 system_prompt = (
                     f"{build_gemini_system_prompt(self.business)}\n\n"
                     f"Teléfono del cliente actual: {self.session.caller_phone}. "
                     "Estás recibiendo su audio en tiempo real. No pidas ni aceptes un identificador de negocio.\n\n"
-                    f"{build_caller_context(customer_voice_profile(business_id=self.business.id, phone_number=self.session.caller_phone))}"
+                    f"{build_caller_context(caller_profile)}"
                 )
                 provider = GeminiLiveProvider(
                     runtime=self.runtime,
@@ -309,7 +310,7 @@ class TwilioGeminiBridge:
                         if self.business.bot_config and self.business.bot_config.welcome_message
                         else f"Gracias por llamar a {self.business.name}. ¿En qué te puedo ayudar?"
                     )
-                    await provider.start_greeting(gemini_session, welcome)
+                    await provider.start_greeting(gemini_session, welcome, (caller_profile or {}).get("name"))
                     gemini_task = asyncio.create_task(
                         self._receive_gemini(provider, gemini_session, tools)
                     )
