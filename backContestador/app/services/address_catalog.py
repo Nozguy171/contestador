@@ -390,6 +390,8 @@ def resolve_geo_address(*, business, street: str, colony: str, city: str | None 
         status = "no_match"
     elif len(candidates) == 1 and candidates[0]["match"] == "exact":
         status = "exact_match"
+    elif candidates[0]["score"] == 1.0 and (len(candidates) == 1 or candidates[1]["score"] < 1.0):
+        status = "single_candidate"
     elif candidates[0]["score"] >= 0.9 and (len(candidates) == 1 or candidates[0]["score"] - candidates[1]["score"] >= 0.06):
         status = "single_candidate"
     else:
