@@ -58,7 +58,9 @@ class GeminiLiveProvider:
                     "prefix_padding_ms": self.runtime.voice_prefix_padding_ms,
                     "silence_duration_ms": self.runtime.voice_silence_duration_ms,
                 },
-                "activity_handling": "START_OF_ACTIVITY_INTERRUPTS",
+                # Background voices (TV, radio) were cutting the bot mid-answer and leaving it stuck;
+                # replies are one short sentence, so not being able to talk over it costs little.
+                "activity_handling": self.runtime.voice_activity_handling,
             },
             "tools": [{
                 "function_declarations": [

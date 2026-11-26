@@ -77,6 +77,7 @@ class VoiceRuntimeConfig:
     voice_prefix_padding_ms: int
     voice_silence_duration_ms: int
     voice_context_trigger_tokens: int = 10000
+    voice_activity_handling: str = "NO_INTERRUPTION"
     voice_context_target_tokens: int = 6000
 
     @classmethod
@@ -107,11 +108,12 @@ class VoiceRuntimeConfig:
             voice_stream_path=config.get("VOICE_STREAM_PATH", "/api/v1/voice/twilio/media-stream"),
             voice_status_path=config.get("VOICE_STATUS_PATH", "/api/v1/voice/twilio/status"),
             voice_stream_token_ttl_seconds=int(config.get("VOICE_STREAM_TOKEN_TTL_SECONDS", 300)),
-            voice_start_of_speech_sensitivity=config.get("VOICE_START_OF_SPEECH_SENSITIVITY", "START_SENSITIVITY_HIGH"),
+            voice_start_of_speech_sensitivity=config.get("VOICE_START_OF_SPEECH_SENSITIVITY", "START_SENSITIVITY_LOW"),
             voice_end_of_speech_sensitivity=config.get("VOICE_END_OF_SPEECH_SENSITIVITY", "END_SENSITIVITY_HIGH"),
-            voice_prefix_padding_ms=int(config.get("VOICE_PREFIX_PADDING_MS", 300)),
+            voice_prefix_padding_ms=int(config.get("VOICE_PREFIX_PADDING_MS", 200)),
             voice_silence_duration_ms=int(config.get("VOICE_SILENCE_DURATION_MS", 700)),
             voice_context_trigger_tokens=int(config.get("VOICE_CONTEXT_TRIGGER_TOKENS", 10000)),
+            voice_activity_handling=config.get("VOICE_ACTIVITY_HANDLING", "NO_INTERRUPTION"),
             voice_context_target_tokens=int(config.get("VOICE_CONTEXT_TARGET_TOKENS", 6000)),
         )
 
