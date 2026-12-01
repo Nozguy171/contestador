@@ -54,7 +54,7 @@ function SetPasswordContent() {
           <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-primary text-primary-foreground shadow-sm">
             <PhoneCall className="h-5 w-5" />
           </div>
-          <p className="text-sm font-medium text-foreground">VoiceOrder AI</p>
+          <p className="text-sm font-medium text-foreground">Contestador</p>
         </div>
 
         <Card className="border-border shadow-sm">

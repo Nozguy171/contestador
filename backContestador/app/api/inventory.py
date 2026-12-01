@@ -6,6 +6,7 @@ from sqlalchemy.exc import IntegrityError
 
 from app.extensions import db
 from app.models import InventoryCategory, InventoryItem, InventoryMovement
+from app.services.inventory import refresh_auto_sold_out
 from app.utils.auth import require_business
 from app.utils.responses import error, success
 
@@ -255,6 +256,8 @@ def update_inventory_item(item_id):
             movement_type="correction",
             reason=data.get("reason") or "Corrección desde edición",
         )
+    if "quantity" in values or "is_active" in values:
+        refresh_auto_sold_out(item.business_id, [item.id])
     try:
         db.session.commit()
     except IntegrityError:
@@ -300,6 +303,7 @@ def adjust_inventory_item(item_id):
         movement_type=movement_type,
         reason=data.get("reason"),
     )
+    refresh_auto_sold_out(item.business_id, [item.id])
     db.session.commit()
     return success(_serialize_item(item), "Existencias actualizadas.")
 

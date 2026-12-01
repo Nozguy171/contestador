@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import binascii
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from dataclasses import dataclass
 import time
 from typing import Any
@@ -11,11 +11,12 @@ from typing import Any
 from flask import Response, current_app, request
 
 from app.extensions import db
-from app.models import CallLog, CallLogErrorFlag, CallLogTranscriptEvent, Order
+from app.models import CallLog, CallLogErrorFlag, CallLogTranscriptEvent, Customer, Order
 from app.models.enums import CallStatus
 from app.services.audio_bridge import AudioBridge
 from app.services.customers import customer_voice_profile, get_or_create_customer
 from app.services.gemini_live import GeminiLiveProvider
+from app.services.gemini_text import schedule_no_order_classification
 from app.services.twilio_voice import TwilioVoiceAdapter
 from app.services.voice_runtime import VoiceRuntimeConfig, build_adaptation_phrases, build_caller_context, build_gemini_system_prompt
 from app.services.voice_tools import OrderTools, record_voice_tool_call, voice_function_declarations
@@ -82,13 +83,84 @@ def get_or_create_call_log(
     return item
 
 
-def build_twilio_stream_response(*, runtime, business, call_log) -> str:
-    del business  # Tenant identity is already persisted on the signed CallLog.
-    adapter = TwilioVoiceAdapter(
-        runtime=runtime,
-        secret_key=current_app.config["SECRET_KEY"],
+def record_rejected_call(*, business, form_data: dict[str, Any], reason: str, transferred: bool = False) -> CallLog | None:
+    """Keep a FAILED CallLog for calls the bot never took, so the panel does not show "nobody called"."""
+    try:
+        call_log = get_or_create_call_log(
+            business=business,
+            caller_phone=form_data.get("From"),
+            to_number=form_data.get("To"),
+            call_sid=form_data.get("CallSid"),
+        )
+        call_log.status = CallStatus.FAILED
+        call_log.session_state = "transferred" if transferred else "ended"
+        call_log.transfer_requested = transferred
+        call_log.end_time = call_log.end_time or _now_utc()
+        call_log.duration_seconds = call_log.duration_seconds or 0
+        if not any(item.flag == reason for item in call_log.error_flags):
+            call_log.error_flags.append(CallLogErrorFlag(flag=reason[:120]))
+        db.session.commit()
+    except Exception:
+        # Logging the rejection must never stop the caller from getting an answer.
+        db.session.rollback()
+        current_app.logger.exception("Could not record rejected call")
+        return None
+    current_app.logger.info(
+        "call_rejected call_log_id=%s business_id=%s reason=%s transferred=%s",
+        call_log.id, business.id, reason, transferred,
     )
-    return adapter.build_stream_twiml(call_log)
+    return call_log
+
+
+def _as_utc(value: datetime | None) -> datetime | None:
+    if value is None:
+        return None
+    return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+
+
+def close_stale_calls(max_age_minutes: int | None = None) -> int:
+    """Close calls whose bridge died (deploy, crash) and would show "in progress" forever."""
+    minutes = max_age_minutes or int(current_app.config.get("VOICE_STALE_CALL_MINUTES", 15))
+    cutoff = _now_utc() - timedelta(minutes=minutes)
+    stale = CallLog.query.filter(
+        CallLog.session_state.in_(("connecting", "active")),
+        CallLog.start_time < cutoff,
+    ).all()
+    for item in stale:
+        start = _as_utc(item.start_time)
+        # Last write during the call is the best guess of when it really ended.
+        last_seen = _as_utc(item.updated_at)
+        end = last_seen if last_seen and last_seen > start else start
+        item.end_time = end
+        if item.duration_seconds is None:
+            item.duration_seconds = max(int((end - start).total_seconds()), 0)
+        if item.status == CallStatus.INCOMPLETE:
+            item.status = CallStatus.DROPPED
+        item.session_state = "ended"
+        if not any(flag.flag == "stale_call_closed" for flag in item.error_flags):
+            item.error_flags.append(CallLogErrorFlag(flag="stale_call_closed"))
+    if stale:
+        db.session.commit()
+        current_app.logger.info("closed_stale_calls count=%s ids=%s", len(stale), [item.id for item in stale])
+    return len(stale)
+
+
+_STALE_SWEEP_INTERVAL_SECONDS = 300
+_last_stale_sweep = 0.0
+
+
+def _maybe_close_stale_calls() -> None:
+    # Piggyback on inbound calls so no cron is needed; at most once every 5 minutes per worker.
+    global _last_stale_sweep
+    now = time.monotonic()
+    if now - _last_stale_sweep < _STALE_SWEEP_INTERVAL_SECONDS:
+        return
+    _last_stale_sweep = now
+    try:
+        close_stale_calls()
+    except Exception:
+        db.session.rollback()
+        current_app.logger.exception("Could not close stale calls")
 
 
 def map_twilio_call_status(status: str | None) -> CallStatus:
@@ -278,6 +350,10 @@ class TwilioGeminiBridge:
                 self.call_log.gemini_model = self.runtime.gemini_model
                 self._save_voice_metrics()
                 db.session.commit()
+                self.app.logger.info(
+                    "call_start call_log_id=%s business_id=%s model=%s",
+                    self.call_log.id, self.business.id, self.runtime.gemini_model,
+                )
 
                 caller_profile = customer_voice_profile(business_id=self.business.id, phone_number=self.session.caller_phone)
                 system_prompt = (
@@ -724,6 +800,19 @@ class TwilioGeminiBridge:
         except Exception:
             db.session.rollback()
             self.app.logger.exception("Could not finalize voice call log")
+        schedule_no_order_classification(self.app, getattr(self.call_log, "id", None))
+        try:
+            self.app.logger.info(
+                "call_end call_log_id=%s status=%s state=%s reason=%s duration=%s order=%s",
+                self.call_log.id,
+                getattr(self.call_log.status, "value", self.call_log.status),
+                self.call_log.session_state,
+                ",".join(item.flag for item in self.call_log.error_flags) or "normal",
+                self.call_log.duration_seconds,
+                bool(self.call_log.resulted_in_order),
+            )
+        except Exception:
+            self.app.logger.warning("call_end call_log_id=%s (details unavailable)", getattr(self.session, "call_log_id", None))
 
 
 def inbound_twilio_call() -> Response:
@@ -740,17 +829,34 @@ def inbound_twilio_call() -> Response:
     ):
         return Response("Invalid Twilio signature", status=403)
 
+    _maybe_close_stale_calls()
+
     business = adapter.resolve_business(form_data.get("To"))
-    if business and business.is_blocked:
-        return Response(adapter.blocked_twiml(), mimetype="text/xml")
-    if (
-        not business
-        or (business.settings and not business.settings.voice_enabled)
-        or not runtime.twilio_ready
-        or not runtime.gemini_ready
-        or not runtime.twilio_stream_url.startswith("wss://")
-    ):
+    if not business:
+        current_app.logger.warning("call_rejected reason=rejected:no_business to=%s", form_data.get("To"))
         return Response(adapter.reject_twiml(), mimetype="text/xml")
+
+    caller = normalize_phone_number(form_data.get("From"))
+    if caller and Customer.query.filter_by(business_id=business.id, phone_number=caller, is_blocked=True).first():
+        record_rejected_call(business=business, form_data=form_data, reason="rejected:blocked_caller")
+        return Response(adapter.reject_caller_twiml(), mimetype="text/xml")
+
+    fallback = adapter.fallback_number(business)
+    if business.is_blocked:
+        transfer = bool(fallback and current_app.config.get("BLOCKED_BUSINESS_TRANSFER", True))
+        record_rejected_call(business=business, form_data=form_data, reason="rejected:blocked", transferred=transfer)
+        twiml = adapter.transfer_twiml(fallback) if transfer else adapter.blocked_twiml()
+        return Response(twiml, mimetype="text/xml")
+
+    reason = None
+    if business.settings and not business.settings.voice_enabled:
+        reason = "rejected:voice_off"
+    elif not runtime.twilio_ready or not runtime.gemini_ready or not runtime.twilio_stream_url.startswith("wss://"):
+        reason = "rejected:runtime"
+    if reason:
+        record_rejected_call(business=business, form_data=form_data, reason=reason, transferred=bool(fallback))
+        twiml = adapter.transfer_twiml(fallback) if fallback else adapter.reject_twiml()
+        return Response(twiml, mimetype="text/xml")
 
     call_log = get_or_create_call_log(
         business=business,
@@ -758,7 +864,11 @@ def inbound_twilio_call() -> Response:
         to_number=form_data.get("To"),
         call_sid=form_data.get("CallSid"),
     )
-    return Response(adapter.build_stream_twiml(call_log), mimetype="text/xml")
+    current_app.logger.info(
+        "call_incoming call_log_id=%s business_id=%s fallback=%s",
+        call_log.id, business.id, bool(fallback),
+    )
+    return Response(adapter.build_stream_twiml(call_log, fallback_number=fallback), mimetype="text/xml")
 
 
 def update_call_status_from_twilio() -> tuple[dict[str, Any], int]:

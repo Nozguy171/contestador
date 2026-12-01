@@ -16,6 +16,8 @@ class Customer(TimestampMixin, SerializerMixin, db.Model):
     name = db.Column(db.String(160), nullable=True)
     last_call_at = db.Column(db.DateTime(timezone=True), nullable=True)
     last_order_at = db.Column(db.DateTime(timezone=True), nullable=True)
+    # Prank callers: /voice/incoming rejects them without answering.
+    is_blocked = db.Column(db.Boolean, nullable=False, default=False, server_default=db.false())
 
     business = db.relationship("Business", back_populates="customers")
     call_logs = db.relationship("CallLog", back_populates="customer")

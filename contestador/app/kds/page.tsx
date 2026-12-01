@@ -6,11 +6,13 @@ import { StatusBadge } from "@/components/dashboard/status-badge"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
-import { listOrders, updateOrderStatus } from "@/lib/api"
-import { getNextOrderStatus, getStatusActionLabel, orderStatusMeta } from "@/lib/order-status"
+import { NewOrderAlert } from "@/components/orders/new-order-alert"
+import { DriverDialog } from "@/components/orders/driver-dialog"
+import { getKitchenBusy, listOrders, setKitchenBusy, updateOrderStatus, type KitchenBusy } from "@/lib/api"
+import { getNextOrderStatus, getStatusActionLabel, orderSourceLabel, orderStatusMeta } from "@/lib/order-status"
 import type { Order, OrderStatus } from "@/lib/types"
 import { toast } from "sonner"
-import { Bike, Check, ChefHat, Clock3, RefreshCw, ShoppingBag, TimerReset } from "lucide-react"
+import { Bike, Check, ChefHat, Clock3, Flame, Printer, RefreshCw, ShoppingBag, TimerReset } from "lucide-react"
 
 const columns: Array<{
   id: string
@@ -40,12 +42,32 @@ export default function KdsPage() {
   const [errorMessage, setErrorMessage] = useState("")
   const [isRefreshing, setIsRefreshing] = useState(false)
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null)
+  const [driverOrder, setDriverOrder] = useState<Order | null>(null)
+  const [busy, setBusy] = useState<KitchenBusy | null>(null)
+  const [isSavingBusy, setIsSavingBusy] = useState(false)
+
+  useEffect(() => {
+    getKitchenBusy().then(setBusy).catch(() => setBusy(null))
+  }, [])
+
+  async function toggleBusy() {
+    try {
+      setIsSavingBusy(true)
+      const next = await setKitchenBusy(busy?.busy ? null : 30)
+      setBusy(next)
+      toast.success(next.busy ? "El bot avisará 30 min más de espera" : "Tiempo de espera normal")
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "No se pudo cambiar.")
+    } finally {
+      setIsSavingBusy(false)
+    }
+  }
 
   async function load(showSpinner = false) {
     try {
       if (showSpinner) setIsRefreshing(true)
       setErrorMessage("")
-      setOrders(await listOrders())
+      setOrders(await listOrders({ scope: "kitchen" }))
       setLastUpdated(new Date())
     } catch (error) {
       setErrorMessage(error instanceof Error ? error.message : "No se pudo actualizar cocina.")
@@ -73,6 +95,10 @@ export default function KdsPage() {
   async function advance(order: Order) {
     const nextStatus = getNextOrderStatus(order)
     if (!nextStatus) return
+    if (nextStatus === "out_for_delivery") {
+      setDriverOrder(order)
+      return
+    }
     try {
       setUpdatingId(order.id)
       const updated = await updateOrderStatus(order.id, nextStatus)
@@ -94,10 +120,12 @@ export default function KdsPage() {
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h1 className="text-2xl font-semibold tracking-tight">Pantalla de cocina</h1>
-            <p className="text-sm text-muted-foreground">Pedidos de llamadas, POS y autoservicio en una cola que se actualiza cada 3 segundos.</p>
+            <p className="text-sm text-muted-foreground">Pedidos de hoy y los que siguen abiertos.</p>
           </div>
-          <div className="flex flex-col items-start gap-2 sm:items-end"><Button variant="outline" className="rounded-xl" disabled={isRefreshing} onClick={() => void load(true)}><RefreshCw className={`mr-2 h-4 w-4 ${isRefreshing ? "animate-spin" : ""}`} />{isRefreshing ? "Actualizando..." : "Actualizar ahora"}</Button>{lastUpdated ? <p className="text-xs text-muted-foreground">Última actualización: {lastUpdated.toLocaleTimeString("es-MX", { hour: "numeric", minute: "2-digit", second: "2-digit" })}</p> : null}</div>
+          <div className="flex flex-col items-start gap-2 sm:items-end"><Button variant={busy?.busy ? "destructive" : "outline"} className="rounded-xl" disabled={isSavingBusy} onClick={() => void toggleBusy()}><Flame className="mr-2 h-4 w-4" />{busy?.busy ? `Saturado +${busy.extra_minutes} min · Quitar` : "Saturado 30 min"}</Button><Button variant="outline" className="rounded-xl" disabled={isRefreshing} onClick={() => void load(true)}><RefreshCw className={`mr-2 h-4 w-4 ${isRefreshing ? "animate-spin" : ""}`} />{isRefreshing ? "Actualizando..." : "Actualizar ahora"}</Button>{lastUpdated ? <p className="text-xs text-muted-foreground">Última actualización: {lastUpdated.toLocaleTimeString("es-MX", { hour: "numeric", minute: "2-digit", second: "2-digit" })}</p> : null}</div>
         </div>
+
+        <NewOrderAlert orders={orders} />
 
         {errorMessage ? <Card className="border-destructive/25 bg-destructive/10"><CardContent className="py-4 text-sm text-destructive">{errorMessage}</CardContent></Card> : null}
 
@@ -123,7 +151,7 @@ export default function KdsPage() {
                           <CardHeader className="border-b border-border p-4">
                             <div className="flex items-start justify-between gap-3">
                               <div><CardTitle className="text-base">{order.folio}</CardTitle><p className="mt-1 text-xs text-muted-foreground">{order.customerName}</p><div className="mt-2"><StatusBadge status={order.status} size="sm" /></div></div>
-                              <div className="flex max-w-28 flex-col items-end gap-1"><Badge variant={order.source === "voice" ? "default" : "secondary"}>{order.source === "voice" ? "Llamada" : order.source === "kiosk" ? "Autoservicio" : "POS"}</Badge><Badge variant="outline">{order.type === "delivery" ? "Entrega" : "Recoger"}</Badge><p className={`mt-1 flex items-center justify-end gap-1 text-xs ${isLate ? "font-semibold text-destructive" : "text-muted-foreground"}`}><Clock3 className="h-3 w-3" />{elapsed(order.createdAt, now)}</p></div>
+                              <div className="flex max-w-28 flex-col items-end gap-1"><Badge variant={order.source === "voice" ? "default" : "secondary"}>{orderSourceLabel(order.source)}</Badge><Badge variant="outline">{order.type === "delivery" ? "Entrega" : "Recoger"}</Badge><p className={`mt-1 flex items-center justify-end gap-1 text-xs ${isLate ? "font-semibold text-destructive" : "text-muted-foreground"}`}><Clock3 className="h-3 w-3" />{elapsed(order.createdAt, now)}</p></div>
                             </div>
                           </CardHeader>
                           <CardContent className="space-y-4 p-4">
@@ -131,7 +159,10 @@ export default function KdsPage() {
                               {order.items.map((item) => <div key={item.id}><p className="text-sm font-semibold">{item.quantity} × {item.name}</p>{item.modifiers?.map((modifier) => <p key={modifier} className="ml-4 text-xs text-muted-foreground">• {modifier}</p>)}{item.notes ? <p className="ml-4 text-xs font-medium text-warning">Nota: {item.notes}</p> : null}</div>)}
                             </div>
                             {order.notes ? <p className="rounded-lg bg-warning/10 p-2 text-xs text-warning">{order.notes}</p> : null}
-                            {nextStatus ? <Button className="w-full rounded-xl" disabled={updatingId === order.id} onClick={() => void advance(order)}>{updatingId === order.id ? "Actualizando..." : getStatusActionLabel(nextStatus)}</Button> : null}
+                            <div className="flex gap-2">
+                              <Button asChild variant="outline" size="icon" className="shrink-0 rounded-xl"><a href={`/orders/${order.id}/ticket`} target="_blank" rel="noopener" aria-label="Imprimir"><Printer className="h-4 w-4" /></a></Button>
+                              {nextStatus ? <Button className="flex-1 rounded-xl" disabled={updatingId === order.id} onClick={() => void advance(order)}>{updatingId === order.id ? "Actualizando..." : getStatusActionLabel(nextStatus)}</Button> : null}
+                            </div>
                           </CardContent>
                         </Card>
                       )
@@ -143,6 +174,7 @@ export default function KdsPage() {
           </div>
         )}
       </div>
+      <DriverDialog order={driverOrder} onOpenChange={(open) => !open && setDriverOrder(null)} onSent={(updated) => setOrders((current) => current.map((item) => item.id === updated.id ? updated : item))} />
     </DashboardLayout>
   )
 }

@@ -34,6 +34,8 @@ import {
 } from "@/components/ui/table"
 import { canReviewVoiceEvents, getVoiceCallEvents, listCallPage } from "@/lib/api"
 import type { CallLog, CallVoiceEvent } from "@/lib/types"
+import { BlockNumberButton } from "@/components/calls/block-number-button"
+import { TeachBot } from "@/components/calls/teach-bot"
 import {
   Activity,
   AlertTriangle,
@@ -45,9 +47,19 @@ import {
   FileText,
   Filter,
   Phone,
+  PhoneCall,
   Search,
   XCircle,
 } from "lucide-react"
+
+function CallBackButton({ log }: { log: CallLog }) {
+  if (log.resultedInOrder || log.draftTotal == null) return null
+  return (
+    <Button asChild size="sm" className="rounded-lg" onClick={(event) => event.stopPropagation()}>
+      <a href={`tel:${log.phoneNumber}`}><PhoneCall className="mr-1 h-4 w-4" />Llamar · ${log.draftTotal.toFixed(2)}</a>
+    </Button>
+  )
+}
 
 function formatTime(dateString: string) {
   return new Date(dateString).toLocaleTimeString("es-MX", {
@@ -92,6 +104,19 @@ export default function LogsPage() {
   const [canReviewEvents, setCanReviewEvents] = useState(false)
   const [eventsLoading, setEventsLoading] = useState(false)
   const [eventsError, setEventsError] = useState("")
+  const [transcriptSelection, setTranscriptSelection] = useState("")
+  const [abandonedLogs, setAbandonedLogs] = useState<CallLog[]>([])
+
+  useEffect(() => {
+    if (statusFilter !== "abandoned") return
+    let active = true
+    listCallPage({ abandoned: true, limit: 200 })
+      .then((page) => active && setAbandonedLogs(page.items))
+      .catch((error) => active && setErrorMessage(error instanceof Error ? error.message : "No se pudieron cargar las llamadas."))
+    return () => {
+      active = false
+    }
+  }, [statusFilter])
 
   useEffect(() => {
     let active = true
@@ -190,12 +215,13 @@ export default function LogsPage() {
   }, [drawerOpen, selectedLog?.id, canReviewEvents])
 
   const filteredLogs = useMemo(() => {
-    return logs.filter((log) => {
+    const source = statusFilter === "abandoned" ? abandonedLogs : logs
+    return source.filter((log) => {
       const matchesSearch = searchQuery === "" || log.phoneNumber.includes(searchQuery)
-      const matchesStatus = statusFilter === "all" || log.status === statusFilter
+      const matchesStatus = statusFilter === "all" || statusFilter === "abandoned" || log.status === statusFilter
       return matchesSearch && matchesStatus
     })
-  }, [logs, searchQuery, statusFilter])
+  }, [logs, abandonedLogs, searchQuery, statusFilter])
 
   const stats = useMemo(() => {
     const total = logs.length
@@ -221,7 +247,7 @@ export default function LogsPage() {
         <div className="flex flex-col gap-1">
           <h1 className="text-2xl font-semibold tracking-tight text-foreground">Registro de llamadas</h1>
           <p className="text-sm text-muted-foreground">
-            Vista interna del procesamiento de llamadas por IA.
+            Todas las llamadas que atendió el asistente.
           </p>
         </div>
 
@@ -305,6 +331,7 @@ export default function LogsPage() {
             </SelectTrigger>
             <SelectContent className="rounded-xl">
               <SelectItem value="all" className="rounded-lg">Todas</SelectItem>
+              <SelectItem value="abandoned" className="rounded-lg">Se quedaron a medias</SelectItem>
               <SelectItem value="completed" className="rounded-lg">Completadas</SelectItem>
               <SelectItem value="failed" className="rounded-lg">Fallidas</SelectItem>
               <SelectItem value="dropped" className="rounded-lg">Interrumpidas</SelectItem>
@@ -382,6 +409,7 @@ export default function LogsPage() {
                     ) : (
                       <span className="text-xs text-muted-foreground">Sin errores</span>
                     )}
+                    <CallBackButton log={log} />
                     <Button
                       variant="ghost"
                       size="sm"
@@ -484,7 +512,8 @@ export default function LogsPage() {
                           <span className="text-xs text-muted-foreground">Ninguno</span>
                         )}
                       </TableCell>
-                      <TableCell className="text-right">
+                      <TableCell className="space-x-2 text-right">
+                        <CallBackButton log={log} />
                         <Button
                           variant="ghost"
                           size="sm"
@@ -547,6 +576,18 @@ export default function LogsPage() {
                     </div>
                   </div>
                   <CallStatusBadge status={selectedLog.status} />
+                </div>
+                <div className="flex flex-wrap gap-2 pt-2">
+                  <Button asChild size="sm" variant="outline" className="rounded-xl">
+                    <a href={`tel:${selectedLog.phoneNumber}`}><PhoneCall className="mr-1 h-4 w-4" />Llamar</a>
+                  </Button>
+                  {canReviewEvents ? (
+                    <BlockNumberButton
+                      customerId={selectedLog.customerId}
+                      blocked={selectedLog.customerBlocked}
+                      onChange={(blocked) => setSelectedLog((current) => (current ? { ...current, customerBlocked: blocked } : current))}
+                    />
+                  ) : null}
                 </div>
               </SheetHeader>
 
@@ -685,7 +726,11 @@ export default function LogsPage() {
                         </CardTitle>
                       </CardHeader>
                       <CardContent className="pt-0">
-                        <div className="flex flex-col gap-2">
+                        <div
+                          className="flex flex-col gap-2"
+                          onMouseUp={() => setTranscriptSelection(window.getSelection()?.toString().trim() ?? "")}
+                          onTouchEnd={() => window.setTimeout(() => setTranscriptSelection(window.getSelection()?.toString().trim() ?? ""), 50)}
+                        >
                           {selectedLog.transcript.split("\n").filter((line) => line.trim()).map((line, index) => {
                             const match = line.match(/^(Cliente|Asistente(?: \(interrumpido\))?):\s*(.*)$/)
                             const isCaller = match?.[1] === "Cliente"
@@ -706,6 +751,7 @@ export default function LogsPage() {
                             )
                           })}
                         </div>
+                        {canReviewEvents ? <div className="mt-4"><TeachBot selection={transcriptSelection} /></div> : null}
                       </CardContent>
                     </Card>
                   ) : null}
@@ -714,7 +760,7 @@ export default function LogsPage() {
                     <CardHeader className="pb-3">
                       <CardTitle className="flex items-center gap-2 text-sm font-medium">
                         <Activity className="h-4 w-4" />
-                        Diagnóstico de Gemini Live
+                        Diagnóstico de voz
                       </CardTitle>
                     </CardHeader>
                     <CardContent className="space-y-3 pt-0">

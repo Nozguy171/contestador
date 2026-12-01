@@ -5,12 +5,16 @@ import { Button } from "@/components/ui/button"
 import { StatusBadge } from "@/components/dashboard/status-badge"
 import { OrderProgress } from "@/components/orders/order-progress"
 import { AddressMap } from "@/components/orders/address-map"
+import { copyDriverLink } from "@/components/orders/driver-dialog"
 import { Separator } from "@/components/ui/separator"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import type { Order, OrderStatus } from "@/lib/types"
 import { getNextOrderStatus, getStatusActionLabel, orderStatusMeta } from "@/lib/order-status"
 import {
+  Bike,
   ChevronRight,
+  Link2,
+  Printer,
   Clock,
   CreditCard,
   DollarSign,
@@ -74,7 +78,14 @@ export function OrderDetailDrawer({ order, open, onOpenChange, onStatusChange, i
               </SheetDescription>
               <p className="mt-1 text-sm text-muted-foreground">{order.customerName}</p>
             </div>
-            <StatusBadge status={order.status} />
+            <div className="flex items-center gap-2">
+              <StatusBadge status={order.status} />
+              <Button asChild variant="outline" size="sm" className="rounded-xl">
+                <a href={`/orders/${order.id}/ticket`} target="_blank" rel="noopener">
+                  <Printer className="mr-1 h-4 w-4" />Imprimir
+                </a>
+              </Button>
+            </div>
           </div>
         </SheetHeader>
 
@@ -126,6 +137,21 @@ export function OrderDetailDrawer({ order, open, onOpenChange, onStatusChange, i
                   <p className="text-sm font-medium text-warning">Se ocupa cambio</p>
                   <p className="text-sm text-warning">Paga con {formatCurrency(order.cashChangeFor)} · entregar {formatCurrency(order.changeDue ?? order.cashChangeFor - order.total)}</p>
                 </div>
+              </div>
+            ) : null}
+
+            {order.driverName ? (
+              <div className="flex flex-wrap items-center gap-3 rounded-xl border border-border bg-card p-3">
+                <Bike className="h-4 w-4 text-muted-foreground" />
+                <div className="min-w-0 flex-1">
+                  <p className="text-xs text-muted-foreground">Repartidor</p>
+                  <p className="text-sm font-medium">{order.driverName}{order.driverPhone ? ` · ${order.driverPhone}` : ""}</p>
+                </div>
+                {order.status === "out_for_delivery" ? (
+                  <Button size="sm" variant="outline" className="rounded-xl" onClick={() => void copyDriverLink(order.id)}>
+                    <Link2 className="mr-1 h-4 w-4" />Copiar liga
+                  </Button>
+                ) : null}
               </div>
             ) : null}
 

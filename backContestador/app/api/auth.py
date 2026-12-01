@@ -1,4 +1,3 @@
-import time
 from datetime import datetime, timezone
 
 from flask import Blueprint, current_app, g, request
@@ -7,6 +6,7 @@ from flask_jwt_extended import create_access_token
 from app.extensions import db
 from app.models import BusinessUser, User
 from app.services.accounts import create_business_with_owner, verify_setup_token
+from app.utils import rate_limit
 from app.utils.auth import is_platform_admin, platform_contact, require_auth
 from app.utils.responses import error, success
 
@@ -15,7 +15,7 @@ bp = Blueprint("auth", __name__, url_prefix="/api/v1/auth")
 
 @bp.post("/register")
 def register():
-    if not current_app.config.get("REGISTER_OPEN", True):
+    if not current_app.config.get("REGISTER_OPEN", False):
         return error("Registration is disabled", 403)
 
     data = request.get_json(silent=True) or {}
@@ -76,9 +76,15 @@ def login():
     email = (data.get("email") or "").strip().lower()
     password = data.get("password") or ""
 
+    login_key = f"{request.remote_addr or 'unknown'}|{email}"
+    if rate_limit.is_limited("login", login_key, window_seconds=_LOGIN_WINDOW_SECONDS, max_hits=_LOGIN_MAX_FAILURES):
+        return error("Demasiados intentos. Espera 15 minutos e intenta de nuevo.", 429)
+
     user = User.query.filter_by(email=email).first()
     if not user or not user.is_active or not user.check_password(password):
+        rate_limit.hit("login", login_key, window_seconds=_LOGIN_WINDOW_SECONDS, max_hits=_LOGIN_MAX_FAILURES)
         return error("Invalid credentials", 401)
+    rate_limit.reset("login", login_key)
 
     contact = platform_contact()
     businesses = [
@@ -122,19 +128,19 @@ def me():
     )
 
 
-# shortcut: in-process per-IP counter, resets on restart and is per worker; move to Redis if abused.
-_SETUP_ATTEMPTS: dict[str, list[float]] = {}
 _SETUP_WINDOW_SECONDS = 600
 _SETUP_MAX_ATTEMPTS = 20
+_LOGIN_WINDOW_SECONDS = 900
+_LOGIN_MAX_FAILURES = 10
 
 
 def _setup_rate_limited() -> bool:
-    now = time.monotonic()
-    key = request.remote_addr or "unknown"
-    recent = [stamp for stamp in _SETUP_ATTEMPTS.get(key, []) if now - stamp < _SETUP_WINDOW_SECONDS]
-    recent.append(now)
-    _SETUP_ATTEMPTS[key] = recent
-    return len(recent) > _SETUP_MAX_ATTEMPTS
+    return rate_limit.hit(
+        "password_setup",
+        request.remote_addr or "unknown",
+        window_seconds=_SETUP_WINDOW_SECONDS,
+        max_hits=_SETUP_MAX_ATTEMPTS,
+    )
 
 
 @bp.get("/password-setup")

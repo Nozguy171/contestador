@@ -62,6 +62,7 @@ export default function PosPage() {
   const [phoneNumber, setPhoneNumber] = useState("")
   const [orderType, setOrderType] = useState<"pickup" | "delivery">("pickup")
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("cash")
+  const [channel, setChannel] = useState<"pos" | "didi" | "rappi" | "uber">("pos")
   const [paymentOptions, setPaymentOptions] = useState<PaymentMethod[]>(["cash", "card", "online"])
   const [deliveryEnabled, setDeliveryEnabled] = useState(true)
   const [deliveryAddress, setDeliveryAddress] = useState("")
@@ -165,7 +166,7 @@ export default function PosPage() {
         paymentMethod,
         deliveryAddress: orderType === "delivery" ? deliveryAddress.trim() : undefined,
         notes: orderNotes.trim() || undefined,
-        source: "pos",
+        source: channel,
         items: cart.map((line) => ({
           productId: line.product.id,
           quantity: line.quantity,
@@ -247,6 +248,7 @@ export default function PosPage() {
                   <Input value={phoneNumber} onChange={(event) => setPhoneNumber(event.target.value)} placeholder="Teléfono (opcional)" />
                 </div>
                 <div className="grid grid-cols-2 gap-3">
+                  <Select value={channel} onValueChange={(value) => setChannel(value as typeof channel)}><SelectTrigger aria-label="Canal"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="pos">Mostrador</SelectItem><SelectItem value="didi">DiDi Food</SelectItem><SelectItem value="rappi">Rappi</SelectItem><SelectItem value="uber">Uber Eats</SelectItem></SelectContent></Select>
                   <Select value={orderType} onValueChange={(value) => setOrderType(value as "pickup" | "delivery")}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="pickup">Para recoger</SelectItem>{deliveryEnabled ? <SelectItem value="delivery">Entrega</SelectItem> : null}</SelectContent></Select>
                   <Select value={paymentMethod} onValueChange={(value) => setPaymentMethod(value as PaymentMethod)} disabled={!paymentOptions.length}><SelectTrigger><SelectValue placeholder="Sin métodos" /></SelectTrigger><SelectContent>{paymentOptions.includes("cash") ? <SelectItem value="cash">Efectivo</SelectItem> : null}{paymentOptions.includes("card") ? <SelectItem value="card">Tarjeta</SelectItem> : null}{paymentOptions.includes("online") ? <SelectItem value="online">En línea</SelectItem> : null}</SelectContent></Select>
                 </div>
@@ -254,7 +256,7 @@ export default function PosPage() {
                 <Textarea value={orderNotes} onChange={(event) => setOrderNotes(event.target.value)} placeholder="Notas generales (opcional)" className="min-h-20" />
               </div>
 
-              <div className="space-y-2 border-t border-border pt-4"><div className="flex items-center justify-between text-sm"><span className="text-muted-foreground">Subtotal</span><span>${(quote?.subtotal ?? subtotal).toFixed(2)}</span></div>{quote && quote.discount > 0 ? <div className="flex items-center justify-between gap-3 text-sm font-medium text-success"><span className="truncate">{quote.promotionName ?? "Promoción"}</span><span>-${quote.discount.toFixed(2)}</span></div> : null}{quote && quote.deliveryFee > 0 ? <div className="flex items-center justify-between text-sm"><span className="text-muted-foreground">Envío</span><span>${quote.deliveryFee.toFixed(2)}</span></div> : null}<div className="mb-4 flex items-center justify-between border-t pt-3"><span className="font-medium">Total</span><span className="text-xl font-semibold">${(quote?.total ?? subtotal).toFixed(2)}</span></div><Button className="h-12 w-full rounded-xl" disabled={!cart.length || !paymentOptions.length || isSubmitting || (orderType === "delivery" && !deliveryAddress.trim())} onClick={() => void submitOrder()}>{isSubmitting ? "Enviando..." : "Enviar pedido a cocina"}</Button><p className="mt-2 text-center text-xs text-muted-foreground">Total validado por el backend; las promociones no se acumulan.</p></div>
+              <div className="space-y-2 border-t border-border pt-4"><div className="flex items-center justify-between text-sm"><span className="text-muted-foreground">Subtotal</span><span>${(quote?.subtotal ?? subtotal).toFixed(2)}</span></div>{quote && quote.discount > 0 ? <div className="flex items-center justify-between gap-3 text-sm font-medium text-success"><span className="truncate">{quote.promotionName ?? "Promoción"}</span><span>-${quote.discount.toFixed(2)}</span></div> : null}{quote && quote.deliveryFee > 0 ? <div className="flex items-center justify-between text-sm"><span className="text-muted-foreground">Envío</span><span>${quote.deliveryFee.toFixed(2)}</span></div> : null}<div className="mb-4 flex items-center justify-between border-t pt-3"><span className="font-medium">Total</span><span className="text-xl font-semibold">${(quote?.total ?? subtotal).toFixed(2)}</span></div><Button className="h-12 w-full rounded-xl" disabled={!cart.length || !paymentOptions.length || isSubmitting || (orderType === "delivery" && !deliveryAddress.trim())} onClick={() => void submitOrder()}>{isSubmitting ? "Enviando..." : "Enviar pedido a cocina"}</Button><p className="mt-2 text-center text-xs text-muted-foreground">Las promociones no se acumulan.</p></div>
             </CardContent>
           </Card>
         </div>

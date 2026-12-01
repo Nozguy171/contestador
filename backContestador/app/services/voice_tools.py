@@ -9,12 +9,18 @@ from uuid import uuid4
 
 from sqlalchemy import or_
 
+from app.extensions import db
 from app.models import CallLogToolCall, Category, GeoSettlement, GeoStreet, Product
 from app.services.address_catalog import delivery_coverage_status, normalize_address_name, resolve_geo_address
 from app.services.orders import (
     OrderValidationError,
+    caller_order_status,
+    estimate_ready_minutes,
+    modifier_label,
     quote_voice_order,
     submit_voice_order,
+    suggest_upsell,
+    validate_modifiers,
 )
 from app.utils.phone import normalize_phone_number
 
@@ -87,7 +93,7 @@ VOICE_FUNCTION_DECLARATIONS: list[dict[str, Any]] = [
             "properties": {
                 "customer_name": {"type": "string"},
                 "order_type": {"type": "string", "enum": ["pickup", "delivery"]},
-                "payment_method": {"type": "string", "enum": ["cash", "card", "online"]},
+                "payment_method": {"type": "string", "enum": ["cash", "card"]},
                 "cash_change_for": {"type": "string", "description": "Solo envío en efectivo: con cuánto paga."},
                 "delivery_address_parts": {
                     "type": "object",
@@ -107,6 +113,11 @@ VOICE_FUNCTION_DECLARATIONS: list[dict[str, Any]] = [
             "properties": {"confirmation_token": {"type": "string"}, "confirmed": {"type": "boolean"}},
             "required": ["confirmation_token", "confirmed"],
         },
+    },
+    {
+        "name": "get_my_order_status",
+        "description": "Estado y minutos restantes del pedido de hoy de quien llama.",
+        "parameters": {"type": "object", "properties": {}},
     },
     {
         "name": "get_business_info",
@@ -149,12 +160,7 @@ def _money(value: Decimal | str | int | float) -> str:
     return f"{Decimal(str(value)):.2f}"
 
 
-def _modifier_label(modifier) -> str:
-    if modifier.action == "remove":
-        return f"Sin {modifier.name}"
-    if modifier.action == "add":
-        return f"Agregar {modifier.name}"
-    return modifier.name
+_modifier_label = modifier_label
 
 
 def _product_payload(product: Product) -> dict[str, Any]:
@@ -337,6 +343,7 @@ class OrderTools:
             "submit_order": self._submit_order,
             "transfer_to_human": self._transfer_to_human,
             "get_business_info": self._get_business_info,
+            "get_my_order_status": self._get_my_order_status,
             "cart": self._cart,
             "unavailable_item": self._unavailable_item,
         }
@@ -368,13 +375,13 @@ class OrderTools:
         raise OrderValidationError("Acción no válida.")
 
     def _get_business_info(self, args: dict[str, Any]) -> dict[str, Any]:
-        from app.services.voice_runtime import build_business_voice_context
+        from app.services.voice_runtime import build_business_voice_context, business_open_status, week_hours_text
 
         context = build_business_voice_context(self.business)
         settings = context["settings"]
         topic = str(args.get("topic") or "")
         sections = {
-            "horario": {"hours": context["hours"]},
+            "horario": {"hours": week_hours_text(self.business), "now": business_open_status(self.business)["status"]},
             "ubicacion": {"address": context["address"], "phone": context["phone"], "location": context["location"]},
             "entrega": {
                 "delivery_enabled": settings["delivery_enabled"],
@@ -557,50 +564,7 @@ class OrderTools:
         return {"ok": True, "pending_customer_decision": query}
 
     def _validated_modifiers(self, product: Product, raw_modifier_ids: Any) -> tuple[list[int], list[dict[str, Any]], Decimal]:
-        try:
-            modifier_ids = [int(value) for value in (raw_modifier_ids or [])]
-        except (TypeError, ValueError) as exc:
-            raise OrderValidationError("Los modificadores son inválidos.") from exc
-        if len(modifier_ids) != len(set(modifier_ids)):
-            raise OrderValidationError("No repitas el mismo modificador.")
-        modifier_map = {
-            item.id: item
-            for item in product.modifiers
-            if item.is_active and item.id in modifier_ids
-        }
-        if len(modifier_map) != len(modifier_ids):
-            raise OrderValidationError(f"Hay modificadores inválidos para {product.name}.")
-        choice_groups = set()
-        required_groups = set()
-        for item in product.modifiers:
-            if item.is_active and item.action == "choice" and item.is_required:
-                required_groups.add(item.group_name)
-        for item in modifier_map.values():
-            if item.action != "choice":
-                continue
-            if item.group_name in choice_groups:
-                raise OrderValidationError(
-                    f"Sólo puedes elegir una opción de {item.group_name} para {product.name}."
-                )
-            choice_groups.add(item.group_name)
-        missing_groups = sorted(required_groups - choice_groups)
-        if missing_groups:
-            raise OrderValidationError(
-                f"Elige una opción de {', '.join(missing_groups)} para {product.name}."
-            )
-        modifiers = [
-            {
-                "id": item.id,
-                "name": _modifier_label(item),
-                "group": item.group_name,
-                "action": item.action,
-                "price": _money(item.price),
-            }
-            for item in sorted(modifier_map.values(), key=lambda row: (row.sort_order, row.id))
-        ]
-        canonical_ids = [item["id"] for item in modifiers]
-        modifier_total = sum((Decimal(item["price"]) for item in modifiers), Decimal("0.00"))
-        return canonical_ids, modifiers, modifier_total
+        return validate_modifiers(product, raw_modifier_ids)
 
     @staticmethod
     def _line_notes(raw: Any) -> str | None:
@@ -646,6 +610,10 @@ class OrderTools:
                 "notes": notes,
                 "line_total": _money((product.price + modifier_total) * quantity),
             }
+            if product.id == getattr(self, "_upsell_product_id", None):
+                # The customer took the suggestion the bot offered: counted as sold by the bot.
+                line["is_upsell"] = True
+                self._upsell_product_id = None
             self.session.cart.append(line)
         self.session.cart_changed()
         self._persist()
@@ -859,7 +827,34 @@ class OrderTools:
         self.session.checkout["delivery_address_resolution"] = state
         return state
 
+    def _closed_response(self) -> dict[str, Any] | None:
+        from app.services.voice_runtime import business_open_status, week_hours_text
+
+        if business_open_status(self.business)["open"]:
+            return None
+        message = getattr(self.business.bot_config, "after_hours_message", None) if self.business.bot_config else None
+        return {
+            "ok": False,
+            "closed": True,
+            "error": "El negocio está cerrado ahora; no se pueden tomar pedidos.",
+            "message": message or "Ahorita estamos cerrados.",
+            "hours": week_hours_text(self.business),
+            "instruction": "Díselo al cliente con el mensaje y a qué hora abre. No tomes el pedido.",
+        }
+
+    def _get_my_order_status(self, args: dict[str, Any]) -> dict[str, Any]:
+        del args
+        status = caller_order_status(self.business, self.session.caller_phone)
+        if not status:
+            return {"ok": True, "found": False, "instruction": "No hay pedido de hoy con este número; pregunta a nombre de quién quedó o transfiere."}
+        return {"ok": True, "found": True, **status}
+
     def _quote_order(self, args: dict[str, Any]) -> dict[str, Any]:
+        closed = self._closed_response()
+        if closed:
+            return closed
+        if str(args.get("payment_method") or "").strip() == "online":
+            raise OrderValidationError("Por teléfono solo se acepta efectivo o tarjeta.")
         if self.session.unavailable_items:
             return {
                 "ok": False,
@@ -973,9 +968,23 @@ class OrderTools:
         token = secrets.token_urlsafe(12)
         self.session.set_quote(quote, token)
         self._persist()
+        extra: dict[str, Any] = {}
+        estimate = estimate_ready_minutes(self.business)
+        if estimate["minutes"]:
+            extra["estimated_minutes"] = estimate["minutes"]
+        if estimate["busy"]:
+            extra["busy"] = {"extra_minutes": estimate["extra_minutes"]}
+        if not getattr(self, "_upsell_offered", False):
+            # Offered once per call; the next cart add of this product is marked as an upsell.
+            self._upsell_offered = True
+            suggestion = suggest_upsell(self.business, [line.get("product_id") for line in self.session.cart])
+            if suggestion:
+                self._upsell_product_id = suggestion["id"]
+                extra["suggestion"] = {key: suggestion[key] for key in ("id", "name", "price")}
         return {
             "ok": True,
             **quote,
+            **extra,
             "confirmation_token": token,
             "requires_explicit_confirmation": True,
             "instruction": "Lee el resumen y total; pregunta si confirma. No envíes aún el pedido.",
@@ -991,6 +1000,9 @@ class OrderTools:
             str(self.session.confirmation_token),
         ):
             raise OrderValidationError("El token de confirmación no corresponde a la cotización vigente.")
+        closed = self._closed_response()
+        if closed:
+            return closed
 
         address_state = self.session.checkout.get("delivery_address_resolution") or {}
         if (
@@ -1022,6 +1034,8 @@ class OrderTools:
             caller_phone=self.session.caller_phone,
             quote=current_quote,
         )
+        # Commit the order before flagging the hangup: a failed commit must not end the call.
+        db.session.commit()
         self.session.state = "order_submitted"
         self.session.hangup_after_response = True
         self._persist()
@@ -1041,13 +1055,14 @@ class OrderTools:
         if target == twilio_number:
             raise OrderValidationError("El número humano no puede ser el mismo número de Twilio.")
 
-        self.session.transfer_requested = True
-        self.session.state = "transferring"
-        self._persist()
+        # Only flag the transfer once Twilio accepted it; a failed update keeps the bot on the line.
         self.twilio_adapter.transfer_to_human(
             call_sid=self.session.call_sid,
             phone_number=target,
         )
+        self.session.transfer_requested = True
+        self.session.state = "transferring"
+        self._persist()
         return {"ok": True, "transferring": True, "reason": str(args.get("reason") or "")[:160]}
 
     def _cart_summary(self) -> dict[str, Any]:

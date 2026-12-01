@@ -21,6 +21,7 @@ import {
   BrainCircuit,
   Tags,
   ShieldCheck,
+  Wallet,
 } from "lucide-react"
 
 const navigation = [
@@ -28,6 +29,7 @@ const navigation = [
   { name: "Punto de venta", href: "/pos", icon: ShoppingCart },
   { name: "Pantalla de cocina", href: "/kds", icon: ChefHat },
   { name: "Pedidos", href: "/orders", icon: Phone },
+  { name: "Corte de caja", href: "/corte", icon: Wallet },
   { name: "Gestión de menú", href: "/menu", icon: UtensilsCrossed },
   { name: "Inventario", href: "/inventory", icon: Boxes },
   { name: "Promociones", href: "/promotions", icon: Tags },
@@ -56,7 +58,7 @@ export function Sidebar() {
             <Phone className="h-5 w-5 text-brand-foreground" />
           </div>
           <div className="flex flex-col">
-            <span className="text-sm font-semibold text-sidebar-foreground">VoiceOrder</span>
+            <span className="text-sm font-semibold text-sidebar-foreground">Contestador</span>
             <span className="text-xs text-muted-foreground">Panel de control</span>
           </div>
         </Link>

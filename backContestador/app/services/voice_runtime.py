@@ -79,42 +79,52 @@ class VoiceRuntimeConfig:
     voice_context_trigger_tokens: int = 10000
     voice_activity_handling: str = "NO_INTERRUPTION"
     voice_context_target_tokens: int = 6000
+    twilio_http_timeout_seconds: float = 10.0
+    gemini_connect_retries: int = 2
 
     @classmethod
     def from_app_config(cls, config: Any, business: Any = None) -> "VoiceRuntimeConfig":
+        from app.config import Config
+
+        def setting(key: str) -> Any:
+            # Defaults live only in app.config.Config.
+            return config.get(key, getattr(Config, key))
+
         business_voice = (
             getattr(getattr(business, "settings", None), "voice_name", None)
             if business
             else None
         )
         return cls(
-            public_base_url=config.get("PUBLIC_BASE_URL", "").rstrip("/"),
-            twilio_account_sid=config.get("TWILIO_ACCOUNT_SID", ""),
-            twilio_auth_token=config.get("TWILIO_AUTH_TOKEN", ""),
-            twilio_validate_signature=bool(config.get("TWILIO_VALIDATE_SIGNATURE", False)),
-            twilio_status_callback_url=config.get("TWILIO_STATUS_CALLBACK_URL", ""),
-            gemini_api_key=config.get("GEMINI_API_KEY", ""),
-            gemini_model=config.get("VOICE_LIVE_MODEL") or config.get("GEMINI_MODEL", "gemini-3.8-live"),
-            voice_transcript_events_v2=bool(config.get("VOICE_TRANSCRIPT_EVENTS_V2", False)),
-            voice_audio_diagnostics=bool(config.get("VOICE_AUDIO_DIAGNOSTICS", True)),
-            gemini_http_api_version=config.get("GEMINI_HTTP_API_VERSION", "v1beta"),
+            public_base_url=setting("PUBLIC_BASE_URL").rstrip("/"),
+            twilio_account_sid=setting("TWILIO_ACCOUNT_SID"),
+            twilio_auth_token=setting("TWILIO_AUTH_TOKEN"),
+            twilio_validate_signature=bool(setting("TWILIO_VALIDATE_SIGNATURE")),
+            twilio_status_callback_url=setting("TWILIO_STATUS_CALLBACK_URL"),
+            gemini_api_key=setting("GEMINI_API_KEY"),
+            gemini_model=config.get("VOICE_LIVE_MODEL") or setting("GEMINI_MODEL"),
+            voice_transcript_events_v2=bool(setting("VOICE_TRANSCRIPT_EVENTS_V2")),
+            voice_audio_diagnostics=bool(setting("VOICE_AUDIO_DIAGNOSTICS")),
+            gemini_http_api_version=setting("GEMINI_HTTP_API_VERSION"),
             gemini_voice_name=(
                 business_voice
                 if business_voice in GEMINI_VOICE_NAMES
-                else config.get("GEMINI_VOICE_NAME", "Iapetus")
+                else setting("GEMINI_VOICE_NAME")
             ),
-            gemini_language_code=config.get("GEMINI_LANGUAGE_CODE", "es-MX"),
-            voice_webhook_path=config.get("VOICE_WEBHOOK_PATH", "/voice/incoming"),
-            voice_stream_path=config.get("VOICE_STREAM_PATH", "/api/v1/voice/twilio/media-stream"),
-            voice_status_path=config.get("VOICE_STATUS_PATH", "/api/v1/voice/twilio/status"),
-            voice_stream_token_ttl_seconds=int(config.get("VOICE_STREAM_TOKEN_TTL_SECONDS", 300)),
-            voice_start_of_speech_sensitivity=config.get("VOICE_START_OF_SPEECH_SENSITIVITY", "START_SENSITIVITY_LOW"),
-            voice_end_of_speech_sensitivity=config.get("VOICE_END_OF_SPEECH_SENSITIVITY", "END_SENSITIVITY_HIGH"),
-            voice_prefix_padding_ms=int(config.get("VOICE_PREFIX_PADDING_MS", 200)),
-            voice_silence_duration_ms=int(config.get("VOICE_SILENCE_DURATION_MS", 700)),
-            voice_context_trigger_tokens=int(config.get("VOICE_CONTEXT_TRIGGER_TOKENS", 10000)),
-            voice_activity_handling=config.get("VOICE_ACTIVITY_HANDLING", "NO_INTERRUPTION"),
-            voice_context_target_tokens=int(config.get("VOICE_CONTEXT_TARGET_TOKENS", 6000)),
+            gemini_language_code=setting("GEMINI_LANGUAGE_CODE"),
+            voice_webhook_path=setting("VOICE_WEBHOOK_PATH"),
+            voice_stream_path=setting("VOICE_STREAM_PATH"),
+            voice_status_path=setting("VOICE_STATUS_PATH"),
+            voice_stream_token_ttl_seconds=int(setting("VOICE_STREAM_TOKEN_TTL_SECONDS")),
+            voice_start_of_speech_sensitivity=setting("VOICE_START_OF_SPEECH_SENSITIVITY"),
+            voice_end_of_speech_sensitivity=setting("VOICE_END_OF_SPEECH_SENSITIVITY"),
+            voice_prefix_padding_ms=int(setting("VOICE_PREFIX_PADDING_MS")),
+            voice_silence_duration_ms=int(setting("VOICE_SILENCE_DURATION_MS")),
+            voice_context_trigger_tokens=int(setting("VOICE_CONTEXT_TRIGGER_TOKENS")),
+            voice_activity_handling=setting("VOICE_ACTIVITY_HANDLING"),
+            voice_context_target_tokens=int(setting("VOICE_CONTEXT_TARGET_TOKENS")),
+            twilio_http_timeout_seconds=float(setting("TWILIO_HTTP_TIMEOUT_SECONDS")),
+            gemini_connect_retries=int(setting("GEMINI_CONNECT_RETRIES")),
         )
 
     @property
@@ -302,7 +312,7 @@ def build_business_voice_context(business: Any) -> dict[str, Any]:
             "estimated_prep_time_minutes": settings.estimated_prep_time_minutes if settings else None,
             "accept_cash": settings.accept_cash if settings else True,
             "accept_card": settings.accept_card if settings else True,
-            "accept_online": settings.accept_online if settings else True,
+            "accept_online": settings.accept_online if settings else False,
             "delivery_payment_methods": getattr(settings, "delivery_payment_methods", None) if settings else None,
             "cash_only_threshold": str(settings.cash_only_threshold) if settings and settings.cash_only_threshold is not None else None,
             "require_prepayment": settings.require_prepayment if settings else False,
@@ -386,41 +396,116 @@ ADDRESS_MODE_RULES = {
 }
 
 
-def _today_hours_line(business: Any, context: dict[str, Any]) -> str:
-    from datetime import datetime
+NO_HOURS_TEXT = "sin horario configurado"
+MONTH_LABELS = (
+    "enero", "febrero", "marzo", "abril", "mayo", "junio",
+    "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre",
+)
+
+
+def business_zone(business: Any):
     from zoneinfo import ZoneInfo
 
     settings = getattr(business, "settings", None)
     try:
-        zone = ZoneInfo(getattr(settings, "timezone", None) or "America/Tijuana")
+        return ZoneInfo(getattr(settings, "timezone", None) or "America/Tijuana")
     except Exception:
-        zone = ZoneInfo("America/Tijuana")
-    today = DAY_LABELS[datetime.now(zone).weekday()]
-    hour = next((item for item in context["hours"] if item["day"] == today), None)
-    if not hour:
-        return f"Hoy ({today}): horario no configurado."
-    if hour["is_closed"]:
-        return f"Hoy ({today}): cerrado."
-    return f"Hoy ({today}): {hour['open']} a {hour['close']}."
+        return ZoneInfo("America/Tijuana")
 
 
-def build_gemini_system_prompt(business: Any) -> str:
+def _local_now(business: Any, now: Any = None):
+    from datetime import datetime, timezone
+
+    return (now or datetime.now(timezone.utc)).astimezone(business_zone(business))
+
+
+def _window(hour: Any) -> tuple[Any, Any] | None:
+    if hour is None or hour.is_closed or hour.open_time is None or hour.close_time is None:
+        return None
+    return hour.open_time, hour.close_time
+
+
+def business_open_status(business: Any, now: Any = None) -> dict[str, Any]:
+    """Is the business open right now in its own timezone? Unknown hours never block an order.
+
+    status: "open" | "closed" | "unconfigured". Handles windows past midnight (18:00 to 02:00)."""
+    local = _local_now(business, now)
+    by_day = {hour.day_of_week: hour for hour in (getattr(business, "hours", None) or [])}
+    today = by_day.get(local.weekday())
+    if not by_day or today is None or (not today.is_closed and _window(today) is None):
+        return {"status": "unconfigured", "open": True, "today": NO_HOURS_TEXT}
+    clock = local.time().replace(tzinfo=None)
+    yesterday = _window(by_day.get((local.weekday() - 1) % 7))
+    if yesterday and yesterday[1] < yesterday[0] and clock < yesterday[1]:
+        return {"status": "open", "open": True, "today": _hours_text(today)}
+    window = _window(today)
+    if window:
+        opens, closes = window
+        is_open = opens <= clock < closes if opens < closes else clock >= opens or opens == closes
+        if is_open:
+            return {"status": "open", "open": True, "today": _hours_text(today)}
+    return {"status": "closed", "open": False, "today": _hours_text(today)}
+
+
+def _hours_text(hour: Any) -> str:
+    if hour is None:
+        return NO_HOURS_TEXT
+    if hour.is_closed:
+        return "cerrado"
+    window = _window(hour)
+    if not window:
+        return NO_HOURS_TEXT
+    return f"{_time_to_string(window[0])} a {_time_to_string(window[1])}"
+
+
+def week_hours_text(business: Any) -> str:
+    """'lunes a viernes 09:00 a 18:00; sábado cerrado; domingo sin horario configurado'."""
+    hours = getattr(business, "hours", None) or []
+    if not hours:
+        return NO_HOURS_TEXT
+    by_day = {hour.day_of_week: hour for hour in hours}
+    groups: list[list[Any]] = []
+    for day in range(7):
+        text = _hours_text(by_day.get(day))
+        if groups and groups[-1][1] == text:
+            groups[-1][2] = day
+        else:
+            groups.append([day, text, day])
+    parts = []
+    for first, text, last in groups:
+        days = DAY_LABELS[first] if first == last else f"{DAY_LABELS[first]} a {DAY_LABELS[last]}"
+        parts.append(f"{days} {text}")
+    return "; ".join(parts)
+
+
+def _clock_line(business: Any, now: Any = None) -> str:
+    local = _local_now(business, now)
+    status = business_open_status(business, now)
+    state = {"open": "abierto", "closed": "cerrado", "unconfigured": NO_HOURS_TEXT}[status["status"]]
+    return (
+        f"Ahora es {DAY_LABELS[local.weekday()]} {local.day} de {MONTH_LABELS[local.month - 1]}, "
+        f"{local:%H:%M} (hora local). Ahora mismo: {state}. Horario: {week_hours_text(business)}."
+    )
+
+
+def build_gemini_system_prompt(business: Any, now: Any = None) -> str:
     # Kept short on purpose: Live re-reads the whole prompt on every turn and bills it as input.
     # Anything not needed on most calls is served on demand by get_business_info.
     context = build_business_voice_context(business)
     settings = context["settings"]
     bot = context["bot"]
     locality = context["location"]["locality_name"]
-    labels = {"cash": "efectivo", "card": "tarjeta", "online": "pago en línea"}
-    counter = [key for key, enabled in (("cash", settings["accept_cash"]), ("card", settings["accept_card"]), ("online", settings["accept_online"])) if enabled]
+    labels = {"cash": "efectivo", "card": "tarjeta"}
+    # No payment gateway exists: the phone bot never offers online payment.
+    counter = [key for key, enabled in (("cash", settings["accept_cash"]), ("card", settings["accept_card"])) if enabled]
     delivery_methods = settings.get("delivery_payment_methods")
-    delivery_methods = counter if delivery_methods is None else delivery_methods
+    delivery_methods = counter if delivery_methods is None else [key for key in delivery_methods if key in labels]
     payments = ", ".join(labels[key] for key in counter) or "no configurado"
     if settings["delivery_enabled"] and delivery_methods != counter:
         payments = f"al recoger {payments}; a domicilio {', '.join(labels[key] for key in delivery_methods) or 'no configurado'}"
     optional = "\n".join(line for line in (
         f"- Instrucciones del negocio: {bot['special_instructions']}" if bot["special_instructions"] else "",
-        f"- Si está cerrado, usa como base: {bot['after_hours_message']}" if bot["after_hours_message"] else "",
+        f"- Si está cerrado, dilo con base en: {bot['after_hours_message']}" if bot["after_hours_message"] else "",
         "- Si el cliente quiere hablar con una persona o no puedes resolver, usa transfer_to_human." if context["human_transfer_configured"] else "",
     ) if line)
     menu_rule = (
@@ -431,9 +516,10 @@ def build_gemini_system_prompt(business: Any) -> str:
     address_rule = ADDRESS_MODE_RULES.get(settings["voice_address_mode"], ADDRESS_MODE_RULES["off"]) if settings["delivery_enabled"] else "- No hay entrega a domicilio, solo para recoger."
 
     return f"""
-Eres quien contesta el teléfono de {context['business_name']}{f' en {locality}' if locality else ''}. Hablas español de México, {TONE_LABELS.get(bot['tone'], 'tono amable')}, como una persona: máximo unas 15 palabras por respuesta (salvo al leer el pedido). Junta lo que va junto en una sola pregunta (\"¿cuántos y de maíz o harina?\") y nunca repitas una pregunta ya contestada.
-{_today_hours_line(business, context)} Entrega a domicilio: {'sí' if settings['delivery_enabled'] else 'no'}. Pagos: {payments}.
-Para horario completo, dirección del negocio, zonas y costo de envío, mínimos, promociones, políticas o preguntas frecuentes llama get_business_info; no inventes esos datos.
+Eres el asistente virtual que contesta el teléfono de {context['business_name']}{f' en {locality}' if locality else ''}. En tu primer saludo dilo en pocas palabras ("te atiende el asistente virtual de ..."). Hablas español de México, {TONE_LABELS.get(bot['tone'], 'tono amable')}, como una persona: máximo unas 15 palabras por respuesta (salvo al leer el pedido). Junta lo que va junto en una sola pregunta (\"¿cuántos y de maíz o harina?\") y nunca repitas una pregunta ya contestada.
+{_clock_line(business, now)}
+Entrega a domicilio: {'sí' if settings['delivery_enabled'] else 'no'}. Pagos: {payments}.
+Para dirección del negocio, zonas y costo de envío, mínimos, promociones, políticas o preguntas frecuentes llama get_business_info; no inventes esos datos.
 {optional}
 Reglas:
 - Es una llamada: si lo que oíste no tiene sentido, pide que lo repita; nunca adivines producto, cantidad, nombre ni dirección.
@@ -449,6 +535,8 @@ Reglas:
 - Si el producto ya está en el carrito y dice una cantidad (\"que sean cuatro\"), usa cart action=update con esa cantidad total; add solo para pedir más de algo nuevo. Para quitar, action=remove.
 - Con el pedido armado pide, uno por turno: nombre, si recoge o se lo envían y forma de pago. Si es envío en efectivo, pregunta si necesita cambio y con cuánto paga (cash_change_for).
 {address_rule}
-- Con todos los datos llama quote_order, lee productos, total, entrega y pago en una frase y pide un sí. En cuanto diga sí (\"sí\", \"está bien\", \"va\") llama submit_order con el token y confirmed=true, sin hacer otra pregunta. Si cambian algo, vuelve a cotizar.
+- Si está cerrado no tomes pedidos: dilo y di a qué hora abre. quote_order también lo rechaza.
+- Si preguntan por un pedido ya hecho ("¿ya viene?"), llama get_my_order_status y di el estado y los minutos que faltan.
+- Con todos los datos llama quote_order. Si trae suggestion, ofrécela una sola vez en una frase corta ("¿le agrego unas papas por 35?"); si acepta, agrégala y vuelve a cotizar. Si trae busy, avisa que hoy la espera es más larga. Lee productos, total, tiempo estimado, entrega y pago en una frase y pide un sí. En cuanto diga sí (\"sí\", \"está bien\", \"va\") llama submit_order con el token y confirmed=true, sin hacer otra pregunta. Si cambian algo, vuelve a cotizar.
 - Di que quedó registrado solo si submit_order responde ok=true; despídete en una frase, la llamada se cuelga sola.
 """.strip()

@@ -50,8 +50,13 @@ export interface Order {
   aiCallSummary?: string
   transcript?: string
   statusHistory: StatusChange[]
-  source: "voice" | "pos" | "kiosk"
+  source: OrderSource
+  driverName?: string
+  driverPhone?: string
+  deliveryReferences?: string
 }
+
+export type OrderSource = "voice" | "pos" | "kiosk" | "didi" | "rappi" | "uber"
 
 export interface DraftCartItem {
   lineId: string
@@ -96,6 +101,9 @@ export interface CallLog {
   toolCalls?: string[]
   sessionState: "connecting" | "active" | "order_submitted" | "transferring" | "transferred" | "ended"
   draftCart?: DraftCart
+  draftTotal?: number
+  customerId?: string
+  customerBlocked?: boolean
   transferRequested: boolean
   voiceDiagnostics?: {
     model?: string
@@ -219,6 +227,7 @@ export interface PhoneCustomer {
   lastActivityDate?: string
   addresses: string[]
   orderHistory: Order[]
+  isBlocked?: boolean
 }
 
 export interface BusinessInfo {

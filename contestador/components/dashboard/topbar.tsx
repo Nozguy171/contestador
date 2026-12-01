@@ -21,29 +21,47 @@ import {
   SheetTrigger,
 } from "@/components/ui/sheet"
 import { MobileSidebar } from "./mobile-sidebar"
-import { clearSession, getStoredBusinesses, getStoredUser } from "@/lib/api"
+import { clearSession, getStoredBusinesses, getStoredCurrentBusiness, getStoredUser, switchBusiness } from "@/lib/api"
 import { InventoryNotifications } from "./inventory-notifications"
 import { ThemeToggle } from "./theme-toggle"
+
+const roleLabels: Record<string, string> = {
+  owner: "Propietario",
+  admin: "Administrador",
+  manager: "Gerente",
+  agent: "Empleado",
+  viewer: "Solo lectura",
+}
+
+type StoredBusiness = { id: number | string; name: string; role?: string }
 
 export function Topbar() {
   const router = useRouter()
   const [userName, setUserName] = useState("Usuario")
-  const [userRole, setUserRole] = useState("Propietario")
-  const [businessName, setBusinessName] = useState("Mi negocio")
+  const [businesses, setBusinesses] = useState<StoredBusiness[]>([])
+  const [current, setCurrent] = useState<StoredBusiness | null>(null)
 
   useEffect(() => {
     const user = getStoredUser()
-    const businesses = getStoredBusinesses()
+    const stored = getStoredBusinesses() as StoredBusiness[]
 
     if (user?.name) {
       setUserName(user.name)
     }
 
-    if (businesses.length > 0) {
-      setBusinessName(businesses[0].name)
-      setUserRole("Propietario")
-    }
+    setBusinesses(stored)
+    const active = getStoredCurrentBusiness() as StoredBusiness | undefined
+    setCurrent(active ?? stored[0] ?? null)
   }, [])
+
+  function handleSwitch(business: StoredBusiness) {
+    if (String(business.id) === String(current?.id)) return
+    switchBusiness(business.id)
+    window.location.reload()
+  }
+
+  const businessName = current?.name ?? "Mi negocio"
+  const userRole = current?.role ? roleLabels[current.role] ?? current.role : ""
 
   function handleSignOut() {
     clearSession()
@@ -76,15 +94,37 @@ export function Topbar() {
           </SheetContent>
         </Sheet>
 
-        <div className="hidden md:flex items-center gap-2 rounded-xl border border-border bg-background px-3 py-2">
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-brand/15 text-brand">
-            <Building2 className="h-4 w-4" />
+        {businesses.length > 1 ? (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="outline" className="h-auto max-w-[55vw] gap-2 rounded-xl px-3 py-2">
+                <Building2 className="h-4 w-4 shrink-0 text-brand" />
+                <span className="truncate text-sm font-medium">{businessName}</span>
+                <ChevronDown className="h-4 w-4 shrink-0 text-muted-foreground" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start" className="w-64 rounded-xl">
+              <DropdownMenuLabel>Cambiar de negocio</DropdownMenuLabel>
+              <DropdownMenuSeparator />
+              {businesses.map((business) => (
+                <DropdownMenuItem key={business.id} className="flex flex-col items-start rounded-lg" onClick={() => handleSwitch(business)}>
+                  <span className={String(business.id) === String(current?.id) ? "font-semibold" : ""}>{business.name}</span>
+                  {business.role ? <span className="text-xs text-muted-foreground">{roleLabels[business.role] ?? business.role}</span> : null}
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        ) : (
+          <div className="hidden md:flex items-center gap-2 rounded-xl border border-border bg-background px-3 py-2">
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-brand/15 text-brand">
+              <Building2 className="h-4 w-4" />
+            </div>
+            <div className="flex flex-col">
+              <span className="text-xs text-muted-foreground">Negocio</span>
+              <span className="text-sm font-medium">{businessName}</span>
+            </div>
           </div>
-          <div className="flex flex-col">
-            <span className="text-xs text-muted-foreground">Negocio</span>
-            <span className="text-sm font-medium">{businessName}</span>
-          </div>
-        </div>
+        )}
       </div>
 
       <div className="flex items-center gap-2">

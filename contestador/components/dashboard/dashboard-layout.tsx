@@ -1,10 +1,12 @@
 "use client"
 
 import { useEffect, useState } from "react"
+import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { Sidebar } from "./sidebar"
 import { Topbar } from "./topbar"
 import { BlockedScreen } from "./blocked-screen"
+import { ViewingAsBanner } from "@/components/admin/viewing-as-banner"
 import {
   BUSINESS_BLOCKED_EVENT,
   getStoredCurrentBusiness,
@@ -60,8 +62,13 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
     <div className="min-h-screen bg-background">
       <Sidebar />
       <div className="min-w-0 lg:pl-64">
+        <ViewingAsBanner />
         <Topbar />
         <main className="mx-auto min-w-0 max-w-[1600px] p-3 sm:p-5 lg:p-7">{children}</main>
+        <footer className="flex flex-wrap justify-center gap-4 px-4 pb-6 text-xs text-muted-foreground print:hidden">
+          <Link href="/privacidad" className="hover:text-foreground">Aviso de privacidad</Link>
+          <Link href="/terminos" className="hover:text-foreground">Términos</Link>
+        </footer>
       </div>
     </div>
   )

@@ -16,14 +16,12 @@ import {
   getBusinessSettings,
   getCurrentBusiness,
   getVoicePreview,
-  getVoiceRuntime,
   updateBotConfig,
   updateBusinessSettings,
   updateCurrentBusiness,
 } from "@/lib/api"
-import type { VoiceRuntimeStatus } from "@/lib/api"
 import type { BotConfig } from "@/lib/types"
-import { Bot, CheckCircle2, MessageSquare, Play, Save, Settings2, ShieldCheck } from "lucide-react"
+import { Bot, CheckCircle2, Clock, MessageSquare, Play, Save, Settings2 } from "lucide-react"
 
 const voiceOptions = [
   ["Zephyr", "Brillante"], ["Puck", "Animada"], ["Charon", "Informativa"], ["Kore", "Firme"],
@@ -54,7 +52,6 @@ export default function BotConfigPage() {
   const [voiceName, setVoiceName] = useState("Iapetus")
   const [twilioNumber, setTwilioNumber] = useState("")
   const [transferNumber, setTransferNumber] = useState("")
-  const [runtime, setRuntime] = useState<VoiceRuntimeStatus | null>(null)
   const [isLoading, setIsLoading] = useState(true)
   const [isSaving, setIsSaving] = useState(false)
   const [isPreviewing, setIsPreviewing] = useState(false)
@@ -65,16 +62,14 @@ export default function BotConfigPage() {
     async function load() {
       try {
         setErrorMessage("")
-        const [botConfig, voiceRuntime, settings, business] = await Promise.all([
+        const [botConfig, settings, business] = await Promise.all([
           getBotConfig(),
-          getVoiceRuntime(),
           getBusinessSettings(),
           getCurrentBusiness(),
         ])
         setConfig(botConfig)
-        setRuntime(voiceRuntime)
         setVoiceEnabled(settings.voice_enabled)
-        setVoiceName(settings.voice_name || voiceRuntime.gemini.voice_name || "Iapetus")
+        setVoiceName(settings.voice_name || "Iapetus")
         setTwilioNumber(business.twilio_phone_number ?? "")
         setTransferNumber(business.human_transfer_number ?? "")
       } catch (error) {
@@ -93,10 +88,8 @@ export default function BotConfigPage() {
       const [updated] = await Promise.all([
         updateBotConfig({ ...config, confirmationRequired: true }),
         updateBusinessSettings({ voice_enabled: voiceEnabled, voice_name: voiceName }),
-        updateCurrentBusiness({
-          twilio_phone_number: twilioNumber.trim() || null,
-          human_transfer_number: transferNumber.trim() || null,
-        }),
+        // El número del asistente lo asigna el administrador; aquí solo se guarda el de transferencia.
+        updateCurrentBusiness({ human_transfer_number: transferNumber.trim() || null }),
       ])
       setConfig(updated)
       setSuccessMessage("Asistente actualizado.")
@@ -131,7 +124,7 @@ export default function BotConfigPage() {
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h1 className="text-2xl font-semibold tracking-tight">Asistente de llamadas</h1>
-            <p className="text-sm text-muted-foreground">Actívalo sólo si el negocio contratará atención telefónica.</p>
+            <p className="text-sm text-muted-foreground">Cómo contesta el teléfono de tu negocio.</p>
           </div>
           <Button className="rounded-xl" disabled={isLoading || isSaving} onClick={() => void save()}>
             <Save className="mr-2 h-4 w-4" />{isSaving ? "Guardando..." : "Guardar"}
@@ -145,28 +138,19 @@ export default function BotConfigPage() {
           <CardContent className="flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex items-start gap-3">
               <div className="rounded-xl bg-highlight/10 p-2.5"><Bot className="h-5 w-5 text-highlight" /></div>
-              <div><p className="font-semibold">Módulo de llamadas con IA</p><p className="text-sm text-muted-foreground">Al apagarlo, Twilio rechazará llamadas; POS, cocina e inventario seguirán funcionando.</p></div>
+              <div><p className="font-semibold">Contestar llamadas</p><p className="text-sm text-muted-foreground">Si lo apagas, el número deja de contestar. Punto de venta, cocina e inventario siguen funcionando.</p></div>
             </div>
             <div className="flex shrink-0 items-center gap-3"><Badge variant={voiceEnabled ? "default" : "secondary"}>{voiceEnabled ? "Activo" : "Desactivado"}</Badge><Switch aria-label="Activar asistente de llamadas" checked={voiceEnabled} onCheckedChange={setVoiceEnabled} /></div>
           </CardContent>
         </Card>
 
-        {runtime ? (
-          <Card className={runtime.ready ? "border-success/25 bg-success/5" : "border-warning/25 bg-warning/5"}>
-            <CardContent className="flex flex-col gap-3 py-4 sm:flex-row sm:items-center sm:justify-between">
-              <div><p className="text-sm font-semibold">{!voiceEnabled ? "Módulo desactivado" : runtime.ready ? "Telefonía lista" : "Configuración incompleta"}</p><p className="break-all text-xs text-muted-foreground">{runtime.twilio.inbound_url ?? "Falta configurar el dominio público."}</p></div>
-              <p className="text-xs text-muted-foreground">Twilio Media Streams ↔ {runtime.gemini.model}</p>
-            </CardContent>
-          </Card>
-        ) : null}
-
         {!isLoading && voiceEnabled ? (
           <div className="grid items-start gap-6 lg:grid-cols-2">
             <Card className="lg:col-span-2">
-              <CardHeader><CardTitle className="text-base">Telefonía</CardTitle><CardDescription>Números en formato internacional E.164. Esta sección sólo importa si el módulo está activo.</CardDescription></CardHeader>
+              <CardHeader><CardTitle className="text-base">Teléfono</CardTitle></CardHeader>
               <CardContent className="grid gap-4 sm:grid-cols-2">
-                <div className="space-y-2"><Label htmlFor="bot-twilio-number">Número de Twilio</Label><Input id="bot-twilio-number" value={twilioNumber} onChange={(event) => setTwilioNumber(event.target.value)} placeholder="+17179372169" /></div>
-                <div className="space-y-2"><Label htmlFor="bot-transfer-number">Transferir a una persona</Label><Input id="bot-transfer-number" value={transferNumber} onChange={(event) => setTransferNumber(event.target.value)} placeholder="+526649998877" /></div>
+                <div className="space-y-2"><Label>Número del asistente</Label><p className="rounded-xl border border-border bg-secondary/40 px-3 py-2 text-sm font-medium">{twilioNumber || "Aún sin asignar"}</p></div>
+                <div className="space-y-2"><Label htmlFor="bot-transfer-number">Pasar la llamada a una persona</Label><Input id="bot-transfer-number" type="tel" value={transferNumber} onChange={(event) => setTransferNumber(event.target.value)} placeholder="+526861234567" /></div>
               </CardContent>
             </Card>
 
@@ -176,7 +160,12 @@ export default function BotConfigPage() {
             </Card>
 
             <Card>
-              <CardHeader><CardTitle className="flex items-center gap-2 text-base"><Play className="h-5 w-5 text-highlight" />Voz del asistente</CardTitle><CardDescription>Elige una voz de Gemini y escúchala antes de guardarla. Esta voz se usará en las llamadas nuevas.</CardDescription></CardHeader>
+              <CardHeader><CardTitle className="flex items-center gap-2 text-base"><Clock className="h-5 w-5 text-warning" />Mensaje fuera de horario</CardTitle><CardDescription>Lo que dice el asistente cuando llaman con el negocio cerrado.</CardDescription></CardHeader>
+              <CardContent><Textarea value={config.afterHoursMessage} onChange={(event) => setConfig({ ...config, afterHoursMessage: event.target.value })} placeholder="Ahorita estamos cerrados; abrimos mañana a la 1 de la tarde." className="min-h-32 rounded-xl" /></CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader><CardTitle className="flex items-center gap-2 text-base"><Play className="h-5 w-5 text-highlight" />Voz del asistente</CardTitle><CardDescription>Escúchala antes de guardarla.</CardDescription></CardHeader>
               <CardContent className="space-y-3">
                 <div className="flex flex-col gap-3 sm:flex-row">
                   <Select value={voiceName} onValueChange={setVoiceName}>
@@ -187,12 +176,11 @@ export default function BotConfigPage() {
                     <Play className="mr-2 h-4 w-4" />{isPreviewing ? "Reproduciendo..." : "Probar voz"}
                   </Button>
                 </div>
-                <p className="text-xs text-muted-foreground">El preview se genera con el mismo motor de voz; la llamada telefónica seguirá teniendo el ancho de banda normal de una línea telefónica.</p>
               </CardContent>
             </Card>
 
             <Card>
-              <CardHeader><CardTitle className="flex items-center gap-2 text-base"><Bot className="h-5 w-5 text-highlight" />Estilo de conversación</CardTitle><CardDescription>Un solo ajuste fácil de explicar al cliente.</CardDescription></CardHeader>
+              <CardHeader><CardTitle className="flex items-center gap-2 text-base"><Bot className="h-5 w-5 text-highlight" />Estilo de conversación</CardTitle></CardHeader>
               <CardContent className="space-y-4">
                 <div className="space-y-2"><Label>Tono</Label><Select value={config.tone} onValueChange={(value) => setConfig({ ...config, tone: value as BotConfig["tone"] })}><SelectTrigger className="rounded-xl"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="formal">Formal</SelectItem><SelectItem value="friendly">Amigable</SelectItem><SelectItem value="casual">Casual</SelectItem></SelectContent></Select></div>
                 <p className="rounded-xl bg-secondary/50 p-4 text-sm">{config.tone === "formal" ? "Buenas tardes. ¿En qué puedo ayudarle con su pedido?" : config.tone === "casual" ? "¡Qué onda! ¿Qué vas a pedir hoy?" : "Hola, gracias por llamar. ¿Qué te ayudo a pedir hoy?"}</p>
@@ -206,8 +194,6 @@ export default function BotConfigPage() {
                 </Accordion>
               </CardContent>
             </Card>
-
-            <Card className="border-info/25 bg-info/5 lg:col-span-2"><CardContent className="flex items-start gap-3 py-4"><ShieldCheck className="mt-0.5 h-5 w-5 text-info" /><div><p className="text-sm font-semibold">Reglas seguras automáticas</p><p className="text-xs text-muted-foreground">La confirmación del pedido, validación de precios, productos agotados, métodos de pago e idempotencia ya no se presentan como opciones: el backend siempre las aplica.</p></div></CardContent></Card>
           </div>
         ) : null}
       </div>

@@ -1,4 +1,6 @@
-.PHONY: env rotate-secrets config up down restart ps logs migrate upgrade create-admin
+.PHONY: env rotate-secrets config up down restart ps logs migrate upgrade create-admin test close-stale-calls
+
+PYTHON ?= python3
 
 env:
 	python3 scripts/setup_env.py
@@ -32,3 +34,9 @@ upgrade:
 
 create-admin:
 	docker compose exec api flask create-admin --email "$(email)" --password "$(password)" --name "$(name)"
+
+close-stale-calls:
+	docker compose exec api flask close-stale-calls
+
+test:
+	cd backContestador && $(PYTHON) -m pytest -q

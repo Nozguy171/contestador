@@ -7,6 +7,7 @@ from app.extensions import db
 from app.models import CallLog, CallLogErrorFlag, CallLogToolCall, CallLogTranscriptEvent, Order
 from app.models.enums import CallStatus
 from app.services.customers import get_or_create_customer
+from app.services.owner_panel import draft_cart_items, draft_cart_total
 from app.utils.auth import require_business
 from app.utils.responses import error, success
 
@@ -31,6 +32,8 @@ def _serialize_call(call_log):
         for item in call_log.tool_calls
     ]
     payload["order_id"] = call_log.order.id if call_log.order else None
+    payload["draft_total"] = draft_cart_total(draft) if draft_cart_items(draft) else None
+    payload["customer_blocked"] = bool(call_log.customer and call_log.customer.is_blocked)
     payload["error_flags"] = [item.to_dict() for item in call_log.error_flags]
     payload["voice_metrics"] = call_log.voice_metrics or {}
     role = getattr(getattr(g.current_membership, "role", None), "value", None)
@@ -126,18 +129,24 @@ def list_calls():
             query = query.filter(CallLog.phone_number.ilike(f"%{phone_number}%"))
     limit = max(1, min(request.args.get("limit", default=100, type=int), 200))
     offset = max(0, request.args.get("offset", default=0, type=int))
-    total = query.count()
-    items = (
-        query.options(
-            selectinload(CallLog.order),
-            selectinload(CallLog.error_flags),
-            selectinload(CallLog.tool_calls),
-        )
-        .order_by(CallLog.start_time.desc())
-        .offset(offset)
-        .limit(limit)
-        .all()
-    )
+    query = query.options(
+        selectinload(CallLog.customer),
+        selectinload(CallLog.order),
+        selectinload(CallLog.error_flags),
+        selectinload(CallLog.tool_calls),
+    ).order_by(CallLog.start_time.desc())
+    if request.args.get("abandoned") == "true":
+        # Half-finished calls: something in the cart but no order. The cart is JSON, so it is filtered here.
+        # shortcut: only the latest 500 calls without order are scanned; move to a SQL JSON filter if that is not enough.
+        candidates = query.filter(
+            CallLog.resulted_in_order.is_(False),
+            CallLog.session_state.notin_(("connecting", "active")),
+        ).limit(500).all()
+        abandoned = [item for item in candidates if draft_cart_items(item.draft_cart)]
+        page = abandoned[offset:offset + limit]
+        return success({"items": [_serialize_call(item) for item in page], "total": len(abandoned)})
+    total = query.order_by(None).count()
+    items = query.offset(offset).limit(limit).all()
     return success({"items": [_serialize_call(item) for item in items], "total": total})
 
 

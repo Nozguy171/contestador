@@ -4,7 +4,8 @@ from flask import current_app, g, jsonify, request
 from flask_jwt_extended import get_jwt_identity, jwt_required
 
 from app.extensions import db
-from app.models import Business, BusinessUser, User
+from app.models import AdminAccessLog, Business, BusinessUser, User
+from app.models.enums import BusinessRole
 from app.utils.responses import error
 
 ROLE_RANK = {
@@ -36,6 +37,13 @@ def blocked_response(business):
             "contact": platform_contact(),
         }
     ), 423
+
+
+def record_admin_access(user, business) -> None:
+    """One row per time an admin enters a client's panel; each request inside it is only logged."""
+    db.session.add(AdminAccessLog(user_id=user.id, business_id=business.id, email=user.email))
+    db.session.commit()
+    current_app.logger.info("Platform admin %s entered business %s", user.email, business.id)
 
 
 def _resolve_current_user():
@@ -81,7 +89,11 @@ def require_business(min_role=None):
                 business_id=business_id,
             ).first()
             if not membership:
-                return error("Forbidden for this business", 403)
+                if not is_platform_admin(user):
+                    return error("Forbidden for this business", 403)
+                # Platform admin opening a client's panel: temporary owner, never persisted.
+                membership = BusinessUser(business_id=business_id, user_id=user.id, role=BusinessRole.OWNER)
+                g.impersonating = True
 
             if min_role and ROLE_RANK.get(membership.role.value, 0) < ROLE_RANK.get(min_role, 0):
                 return error("Insufficient permissions", 403)
@@ -92,6 +104,8 @@ def require_business(min_role=None):
             if business.is_blocked and not is_platform_admin(user):
                 return blocked_response(business)
 
+            if getattr(g, "impersonating", False):
+                current_app.logger.info("Platform admin %s %s %s as business %s", user.email, request.method, request.path, business.id)
             g.current_user = user
             g.current_membership = membership
             g.current_business = business

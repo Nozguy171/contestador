@@ -16,13 +16,18 @@ function shiftMonth(month: string, delta: number) {
   return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, "0")}`
 }
 
+// Billing months are cut in Tijuana time, same as the backend.
+function thisMonth() {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Tijuana", year: "numeric", month: "2-digit" }).format(new Date())
+}
+
 function monthLabel(month: string) {
   const [year, value] = month.split("-").map(Number)
   return new Date(Date.UTC(year, value - 1, 15)).toLocaleDateString("es-MX", { month: "long", year: "numeric", timeZone: "UTC" })
 }
 
 export default function UsagePage() {
-  const [month, setMonth] = useState(() => new Date().toISOString().slice(0, 7))
+  const [month, setMonth] = useState(thisMonth)
   const [data, setData] = useState<UsageSummary | null>(null)
   const [error, setError] = useState("")
 
@@ -33,7 +38,7 @@ export default function UsagePage() {
   }, [month])
 
   const maxCharge = useMemo(() => Math.max(0.01, ...(data?.daily.map((day) => day.charge_mxn) ?? [0])), [data])
-  const isCurrentMonth = month === new Date().toISOString().slice(0, 7)
+  const isCurrentMonth = month === thisMonth()
 
   return (
     <DashboardLayout>
@@ -58,8 +63,13 @@ export default function UsagePage() {
         <Card className="overflow-hidden border-border">
           <CardContent className="grid gap-6 p-6 sm:grid-cols-[1.2fr_1fr]">
             <div>
-              <p className="text-sm text-muted-foreground">{isCurrentMonth ? "Total estimado del mes" : "Total del mes"}</p>
+              <p className="text-sm text-muted-foreground">{data?.invoice ? "Total del mes" : "Total estimado del mes"}</p>
               <p className="mt-2 text-4xl font-semibold tracking-tight tabular-nums">{data ? mxn.format(data.total_mxn) : "—"}</p>
+              {data?.invoice ? (
+                <p className={data.invoice.status === "paid" ? "mt-2 text-sm text-success" : "mt-2 text-sm text-warning"}>
+                  {data.invoice.status === "paid" ? "Pagado" : data.invoice.days_overdue ? `Pendiente · ${data.invoice.days_overdue} días de atraso` : "Pendiente de pago"}
+                </p>
+              ) : null}
             </div>
             <dl className="grid grid-cols-2 gap-4 text-sm">
               <div><dt className="text-muted-foreground">Plan</dt><dd className="mt-1 font-medium tabular-nums">{data ? mxn.format(data.base_mxn) : "—"}</dd></div>
@@ -69,6 +79,21 @@ export default function UsagePage() {
             </dl>
           </CardContent>
         </Card>
+
+        {data && data.return.voice_orders > 0 ? (
+          <Card className="border-border">
+            <CardContent className="p-6">
+              <p className="text-sm text-muted-foreground">El bot te vendió</p>
+              <p className="mt-2 text-4xl font-semibold tracking-tight text-success tabular-nums">{mxn.format(data.return.voice_sales_mxn)}</p>
+              <dl className="mt-5 grid grid-cols-2 gap-4 text-sm sm:grid-cols-4">
+                <div><dt className="text-muted-foreground">Pedidos por teléfono</dt><dd className="mt-1 font-medium tabular-nums">{data.return.voice_orders}</dd></div>
+                <div><dt className="text-muted-foreground">Llamadas atendidas a la vez</dt><dd className="mt-1 font-medium tabular-nums">{data.return.simultaneous_calls}</dd></div>
+                <div><dt className="text-muted-foreground">Ventas extra sugeridas</dt><dd className="mt-1 font-medium tabular-nums">{mxn.format(data.return.upsell_mxn)}</dd></div>
+                <div><dt className="text-muted-foreground">Ahorro vs apps ({data.return.commission_pct}%)</dt><dd className="mt-1 font-medium tabular-nums">{mxn.format(data.return.app_savings_mxn)}</dd></div>
+              </dl>
+            </CardContent>
+          </Card>
+        ) : null}
 
         <Card className="border-border">
           <CardContent className="p-6">
@@ -90,6 +115,28 @@ export default function UsagePage() {
             ) : null}
           </CardContent>
         </Card>
+
+        {data && data.statement.length ? (
+          <Card className="border-border">
+            <CardContent className="p-6">
+              <div className="mb-4 flex items-center justify-between gap-3">
+                <p className="text-sm font-medium">Estado de cuenta</p>
+                {data.balance_mxn > 0 ? <p className="text-sm font-medium text-warning tabular-nums">Saldo {mxn.format(data.balance_mxn)}</p> : null}
+              </div>
+              <ul className="divide-y divide-border text-sm">
+                {data.statement.map((invoice) => (
+                  <li key={invoice.id} className="flex items-center justify-between gap-3 py-2">
+                    <span className="first-letter:uppercase">{monthLabel(invoice.month)}</span>
+                    <span className="flex items-center gap-3 tabular-nums">
+                      {mxn.format(invoice.total_mxn)}
+                      <span className={invoice.status === "paid" ? "text-xs text-success" : "text-xs text-warning"}>{invoice.status === "paid" ? "Pagado" : "Pendiente"}</span>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </CardContent>
+          </Card>
+        ) : null}
 
         {data?.internal ? (
           <Card className="border-dashed border-border">

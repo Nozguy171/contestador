@@ -6,6 +6,7 @@ import json
 from typing import Any
 
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
+from twilio.http.http_client import TwilioHttpClient
 from twilio.request_validator import RequestValidator
 from twilio.rest import Client
 from twilio.twiml.voice_response import Connect, Stream, VoiceResponse
@@ -72,13 +73,48 @@ class TwilioVoiceAdapter:
             }
         )
 
-    def build_stream_twiml(self, call_log: CallLog) -> str:
+    @staticmethod
+    def fallback_number(business: Business | None) -> str | None:
+        """Human number to send the caller to when the bot cannot answer; never the Twilio number itself."""
+        if not business:
+            return None
+        target = normalize_phone_number(business.human_transfer_number)
+        if not target or target == normalize_phone_number(business.twilio_phone_number):
+            return None
+        return target
+
+    def build_stream_twiml(self, call_log: CallLog, fallback_number: str | None = None) -> str:
         response = VoiceResponse()
         connect = Connect()
         stream = Stream(url=self.runtime.twilio_stream_url)
         stream.parameter(name="session_token", value=self.build_stream_token(call_log))
         connect.append(stream)
         response.append(connect)
+        # Twilio only reaches these verbs when the stream ends without a hangup
+        # or transfer: Gemini failed or the bridge crashed.
+        if fallback_number:
+            response.say("Te comunico con el restaurante.", language="es-MX")
+            response.dial(fallback_number)
+        else:
+            response.say(
+                "Perdón, se cortó la llamada. Por favor vuelve a llamar en un momento.",
+                language="es-MX",
+            )
+            response.hangup()
+        return str(response)
+
+    @staticmethod
+    def transfer_twiml(phone_number: str) -> str:
+        response = VoiceResponse()
+        response.say("Te comunico con el restaurante.", language="es-MX")
+        response.dial(phone_number)
+        return str(response)
+
+    @staticmethod
+    def reject_caller_twiml() -> str:
+        # Not answered, so the call costs nothing.
+        response = VoiceResponse()
+        response.reject()
         return str(response)
 
     @staticmethod
@@ -166,12 +202,17 @@ class TwilioVoiceAdapter:
     async def _send(self, event: dict[str, Any]) -> None:
         await asyncio.to_thread(self.ws.send, json.dumps(event))
 
+    def _client(self) -> Client:
+        return Client(
+            self.runtime.twilio_account_sid,
+            self.runtime.twilio_auth_token,
+            http_client=TwilioHttpClient(timeout=self.runtime.twilio_http_timeout_seconds),
+        )
+
     def transfer_to_human(self, *, call_sid: str, phone_number: str) -> None:
         response = VoiceResponse()
         response.dial(phone_number)
-        client = Client(self.runtime.twilio_account_sid, self.runtime.twilio_auth_token)
-        client.calls(call_sid).update(twiml=str(response))
+        self._client().calls(call_sid).update(twiml=str(response))
 
     def hangup_call(self, *, call_sid: str) -> None:
-        client = Client(self.runtime.twilio_account_sid, self.runtime.twilio_auth_token)
-        client.calls(call_sid).update(status="completed")
+        self._client().calls(call_sid).update(status="completed")

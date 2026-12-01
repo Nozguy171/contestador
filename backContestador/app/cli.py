@@ -73,3 +73,82 @@ def import_address_catalog(entity, municipality, entity_name, municipality_name)
         db.session.rollback()
         raise click.ClickException(f"No se importó el catálogo: {type(exc).__name__}: {exc}") from exc
     click.echo(json.dumps(result, ensure_ascii=False, indent=2))
+
+
+@click.command("close-stale-calls")
+@click.option("--minutes", type=int, default=None, help="Edad mínima en minutos; por defecto VOICE_STALE_CALL_MINUTES (15).")
+@with_appcontext
+def close_stale_calls_command(minutes):
+    """Cierra llamadas que quedaron 'en curso' porque se perdió el puente (deploy, caída)."""
+    from app.services.voice_realtime import close_stale_calls
+
+    closed = close_stale_calls(minutes)
+    click.echo(f"Llamadas cerradas: {closed}")
+
+
+# --- Platform billing (admin front) -------------------------------------------------
+
+
+@click.command("close-month")
+@click.option("--month", default=None, help="AAAA-MM; por defecto el mes anterior (hora de Tijuana).")
+@with_appcontext
+def close_month_command(month):
+    """Congela el mes: una factura por negocio con el precio, tipo de cambio y costos vigentes."""
+    from app.services.billing import close_month
+
+    try:
+        invoices = close_month(month)
+    except ValueError as exc:
+        raise click.ClickException(str(exc)) from exc
+    click.echo(f"Facturas creadas: {len(invoices)}")
+
+
+@click.command("billing-dunning")
+@click.option("--days", type=int, default=None, help="Días de atraso antes de bloquear; por defecto BILLING_DUNNING_DAYS.")
+@with_appcontext
+def billing_dunning_command(days):
+    """Bloquea negocios con factura vencida. No manda mensajes. Correr a diario."""
+    from app.services.billing import run_dunning
+
+    blocked = run_dunning(days if days is not None else current_app.config["BILLING_DUNNING_DAYS"])
+    click.echo(f"Negocios bloqueados: {len(blocked)}" + "".join(f"\n- {item.name}" for item in blocked))
+
+
+@click.command("sync-costs")
+@click.option("--days", type=int, default=45)
+@with_appcontext
+def sync_costs_command(days):
+    """Trae de Twilio el costo de todas las llamadas que aún no lo tienen (sin límite de 25)."""
+    from datetime import datetime, timedelta, timezone
+
+    from app.models import CallLog
+    from app.services.billing import sync_twilio_costs
+
+    calls = CallLog.query.filter(
+        CallLog.twilio_cost_usd.is_(None),
+        CallLog.provider_call_sid.isnot(None),
+        CallLog.start_time >= datetime.now(timezone.utc) - timedelta(days=days),
+    ).all()
+    click.echo(f"Costos actualizados: {sync_twilio_costs(calls, limit=None)} de {len(calls)}")
+
+
+@click.command("exchange-rate")
+@click.option("--month", default=None, help="AAAA-MM; por defecto el mes actual.")
+@click.option("--rate", type=float, default=None, help="Tipo de cambio manual. Sin él se usa el FIX de Banxico.")
+@with_appcontext
+def exchange_rate_command(month, rate):
+    """Guarda el tipo de cambio del mes: manual, FIX de Banxico (BANXICO_TOKEN) o BILLING_USD_MXN."""
+    from app.services.billing import current_month, fetch_banxico_fix, save_exchange_rate
+
+    month = month or current_month()
+    source = "manual"
+    if rate is None and current_app.config.get("BANXICO_TOKEN"):
+        try:
+            rate = fetch_banxico_fix(month, current_app.config["BANXICO_TOKEN"])
+            source = "banxico"
+        except Exception as exc:
+            click.echo(f"Banxico no respondió ({exc}); se usa BILLING_USD_MXN.")
+    if rate is None:
+        rate, source = current_app.config["BILLING_USD_MXN"], "default"
+    row = save_exchange_rate(month, rate, source)
+    click.echo(f"{row.month}: {row.usd_mxn} ({row.source})")

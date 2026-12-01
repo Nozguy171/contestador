@@ -82,7 +82,8 @@ class MonthTests(unittest.TestCase):
     def test_december_rolls_year(self):
         start, end, label = month_bounds("2026-12")
         self.assertEqual(label, "2026-12")
-        self.assertEqual(end, datetime(2027, 1, 1, tzinfo=timezone.utc))
+        # Cut at midnight Tijuana time (UTC-8 in winter), not UTC.
+        self.assertEqual(end, datetime(2027, 1, 1, 8, tzinfo=timezone.utc))
 
     def test_invalid_month(self):
         with self.assertRaises(ValueError):

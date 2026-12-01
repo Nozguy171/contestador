@@ -14,7 +14,8 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet"
-import { listCustomers } from "@/lib/api"
+import { canReviewVoiceEvents, listCustomers } from "@/lib/api"
+import { BlockNumberButton } from "@/components/calls/block-number-button"
 import type { PhoneCustomer } from "@/lib/types"
 import {
   ArrowUpRight,
@@ -51,6 +52,9 @@ export default function CustomersPage() {
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [isLoading, setIsLoading] = useState(true)
   const [errorMessage, setErrorMessage] = useState("")
+  const [canBlock, setCanBlock] = useState(false)
+
+  useEffect(() => setCanBlock(canReviewVoiceEvents()), [])
 
   useEffect(() => {
     async function loadCustomers() {
@@ -94,7 +98,7 @@ export default function CustomersPage() {
         <div className="flex flex-col gap-1">
           <h1 className="text-2xl font-semibold tracking-tight text-foreground">Clientes</h1>
           <p className="text-sm text-muted-foreground">
-            Historial de clientes agrupado por teléfono con datos reales del backend.
+            Clientes por número de teléfono.
           </p>
         </div>
 
@@ -262,6 +266,19 @@ export default function CustomersPage() {
                     </p>
                   </div>
                 </div>
+                {canBlock ? (
+                  <div className="pt-2">
+                    <BlockNumberButton
+                      customerId={selectedCustomer.id}
+                      blocked={selectedCustomer.isBlocked}
+                      onChange={(blocked) => {
+                        const update = (customer: PhoneCustomer) => (customer.id === selectedCustomer.id ? { ...customer, isBlocked: blocked } : customer)
+                        setCustomers((current) => current.map(update))
+                        setSelectedCustomer((current) => (current ? update(current) : current))
+                      }}
+                    />
+                  </div>
+                ) : null}
               </SheetHeader>
 
               <ScrollArea className="min-h-0 flex-1">

@@ -88,7 +88,7 @@ export default function SignupPage() {
                 <Sparkles className="h-5 w-5" />
               </div>
               <div>
-                <p className="text-sm font-medium text-foreground">VoiceOrder AI</p>
+                <p className="text-sm font-medium text-foreground">Contestador</p>
                 <p className="text-xs text-muted-foreground">Crea tu cuenta</p>
               </div>
             </div>
@@ -227,7 +227,10 @@ export default function SignupPage() {
                       onChange={(e) => setAcceptedTerms(e.target.checked)}
                       className="mt-0.5 h-4 w-4 rounded border-border text-primary focus:ring-primary"
                     />
-                    <span>Acepto los términos y condiciones y el aviso de privacidad.</span>
+                    <span>
+                      Acepto los <Link href="/terminos" target="_blank" className="font-medium text-foreground underline underline-offset-2">términos y condiciones</Link> y el{" "}
+                      <Link href="/privacidad" target="_blank" className="font-medium text-foreground underline underline-offset-2">aviso de privacidad</Link>.
+                    </span>
                   </label>
 
                   {errorMessage ? (
@@ -279,7 +282,7 @@ export default function SignupPage() {
                 <Sparkles className="h-5 w-5" />
               </div>
               <div>
-                <p className="text-sm font-medium text-foreground">VoiceOrder AI</p>
+                <p className="text-sm font-medium text-foreground">Contestador</p>
                 <p className="text-xs text-muted-foreground">
                   Operación moderna para restaurantes
                 </p>

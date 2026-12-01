@@ -13,8 +13,9 @@ export const mxn = new Intl.NumberFormat("es-MX", { style: "currency", currency:
 export const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 4 })
 export const pct = new Intl.NumberFormat("es-MX", { style: "percent", maximumFractionDigits: 1 })
 
+// Billing months are cut in Tijuana time, same as the backend.
 export function currentMonth() {
-  return new Date().toISOString().slice(0, 7)
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Tijuana", year: "numeric", month: "2-digit" }).format(new Date())
 }
 
 export function shiftMonth(month: string, delta: number) {
@@ -59,6 +60,22 @@ export function StatusBadge({ blocked }: { blocked: boolean }) {
   )
 }
 
+const HEALTH_TONE = {
+  green: "bg-success",
+  yellow: "bg-warning",
+  red: "bg-destructive",
+} as const
+
+export function HealthDot({ level, signals }: { level: keyof typeof HEALTH_TONE; signals: string[] }) {
+  const label = signals.length ? signals.join(" · ") : "Sin alertas"
+  return (
+    <span className="inline-flex items-center gap-2" title={label}>
+      <span className={cn("size-2.5 shrink-0 rounded-full", HEALTH_TONE[level])} />
+      <span className="sr-only">{label}</span>
+    </span>
+  )
+}
+
 export function AdminLayout({ children }: { children: React.ReactNode }) {
   const router = useRouter()
   const [isReady, setIsReady] = useState(false)
@@ -95,6 +112,9 @@ export function AdminLayout({ children }: { children: React.ReactNode }) {
             <span className="text-base font-semibold tracking-tight">Administración</span>
           </Link>
           <div className="flex items-center gap-1">
+            <Button asChild variant="ghost" className="h-11 rounded-xl">
+              <Link href="/admin/llamadas">Llamadas</Link>
+            </Button>
             {hasBusiness ? (
               <Button asChild variant="ghost" className="hidden h-11 rounded-xl sm:inline-flex">
                 <Link href="/">Mi negocio</Link>

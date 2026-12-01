@@ -260,7 +260,10 @@ type BackendOrder = {
     created_at: string
     changed_by_label?: string | null
   }>
-  source?: "voice" | "pos" | "kiosk"
+  source?: import("./types").OrderSource
+  driver_name?: string | null
+  driver_phone?: string | null
+  delivery_references?: string | null
 }
 
 type BackendCall = {
@@ -272,6 +275,9 @@ type BackendCall = {
   status: "completed" | "failed" | "dropped" | "incomplete"
   resulted_in_order: boolean
   order_id?: number | null
+  customer_id?: number | null
+  customer_blocked?: boolean
+  draft_total?: string | number | null
   transcript?: string | null
   ai_summary?: string | null
   confidence?: string | number | null
@@ -318,6 +324,7 @@ type BackendCustomer = {
   last_activity_at?: string | null
   most_ordered_items: string[]
   addresses: string[]
+  is_blocked?: boolean
   order_history: BackendOrder[]
 }
 
@@ -553,6 +560,9 @@ function mapOrder(order: BackendOrder) {
       by: change.changed_by_label ?? undefined,
     })),
     source: order.source ?? "voice",
+    driverName: order.driver_name ?? undefined,
+    driverPhone: order.driver_phone ?? undefined,
+    deliveryReferences: order.delivery_references ?? undefined,
   }
 }
 
@@ -566,6 +576,9 @@ function mapCall(call: BackendCall) {
     status: call.status,
     resultedInOrder: call.resulted_in_order,
     orderId: call.order_id ? String(call.order_id) : undefined,
+    customerId: call.customer_id ? String(call.customer_id) : undefined,
+    customerBlocked: call.customer_blocked ?? false,
+    draftTotal: call.draft_total == null ? undefined : toNumber(call.draft_total),
     transcript: call.transcript ?? undefined,
     aiSummary: call.ai_summary ?? undefined,
     errorFlags: call.error_flags?.map((flag) => flag.flag) ?? [],
@@ -706,6 +719,7 @@ function clearStorageArea(storage: Storage) {
   storage.removeItem(STORAGE_KEYS.user)
   storage.removeItem(STORAGE_KEYS.businessId)
   storage.removeItem(STORAGE_KEYS.businesses)
+  storage.removeItem("voiceorder_viewing_as")
 }
 
 export async function loginRequest(email: string, password: string) {
@@ -808,8 +822,9 @@ export function clearSession() {
   clearStorageArea(sessionStorage)
 }
 
-export async function listOrders(params?: { status?: string; phoneNumber?: string }) {
+export async function listOrders(params?: { status?: string; phoneNumber?: string; scope?: "kitchen" }) {
   const searchParams = new URLSearchParams()
+  if (params?.scope) searchParams.set("scope", params.scope)
   if (params?.status && params.status !== "all") searchParams.set("status", params.status)
   if (params?.phoneNumber) searchParams.set("phone_number", params.phoneNumber)
 
@@ -830,7 +845,7 @@ export async function createManualOrder(payload: {
   cashChangeFor?: number
   deliveryAddress?: string
   notes?: string
-  source?: "pos" | "kiosk"
+  source?: "pos" | "kiosk" | "didi" | "rappi" | "uber"
   items: Array<{
     productId: string
     quantity: number
@@ -929,6 +944,7 @@ export async function listCustomers() {
     lastActivityDate: customer.last_activity_at ?? undefined,
     mostOrderedItems: customer.most_ordered_items ?? [],
     addresses: customer.addresses ?? [],
+    isBlocked: customer.is_blocked ?? false,
     orderHistory: (customer.order_history ?? []).map(mapOrder),
   }))
 }
@@ -948,8 +964,10 @@ export async function listCallPage(params?: {
   phoneNumber?: string
   limit?: number
   offset?: number
+  abandoned?: boolean
 }) {
   const searchParams = new URLSearchParams()
+  if (params?.abandoned) searchParams.set("abandoned", "true")
   if (params?.status && params.status !== "all") searchParams.set("status", params.status)
   if (params?.phoneNumber) searchParams.set("phone_number", params.phoneNumber)
   if (params?.limit !== undefined) searchParams.set("limit", String(params.limit))
@@ -1675,9 +1693,21 @@ export interface UsageSummary {
   usage_mxn: number
   total_mxn: number
   daily: Array<{ date: string; calls: number; minutes: number; charge_mxn: number }>
+  invoice: Invoice | null
+  statement: Invoice[]
+  balance_mxn: number
+  return: {
+    voice_sales_mxn: number
+    voice_orders: number
+    simultaneous_calls: number
+    upsell_mxn: number
+    commission_pct: number
+    app_savings_mxn: number
+  }
   internal?: {
     gemini_usd: number
     twilio_usd: number
+    number_usd?: number
     provider_usd: number
     provider_mxn: number
     margin_mxn: number
@@ -1708,6 +1738,9 @@ export interface AdminSettings {
   markup: number
   usd_mxn: number
   est_cost_per_min_usd: number
+  number_monthly_usd: number
+  dunning_days: number
+  demo_number: string | null
   contact: BlockedContact
 }
 
@@ -1741,6 +1774,8 @@ export interface AdminBusiness {
   stats: AdminBusinessStats
   order_revenue_mxn: number
   last_call_at: string | null
+  owed_mxn: number
+  health: BusinessHealth
 }
 
 export interface AdminBusinessList {
@@ -1758,6 +1793,7 @@ export interface AdminBusinessList {
     provider_mxn: number
     charge_mxn: number
     margin_mxn: number
+    owed_mxn: number
   }
   businesses: AdminBusiness[]
 }
@@ -1774,7 +1810,11 @@ export interface AdminUser {
 export interface AdminBusinessDetail extends AdminBusiness {
   daily: Array<{ date: string; calls: number; minutes: number; provider_mxn: number; charge_mxn: number }>
   users: AdminUser[]
-  history: Array<{ month: string; calls: number; provider_mxn: number; charge_mxn: number; margin_mxn: number }>
+  history: Array<{ month: string; calls: number; provider_mxn: number; charge_mxn: number; margin_mxn: number; closed?: boolean }>
+  invoices: Invoice[]
+  readiness: Array<{ key: string; label: string; ok: boolean }>
+  admin_access: Array<{ email: string; at: string }>
+  menu_gaps: { missing: Array<{ text: string; count: number }>; errors: Array<{ tool: string; message: string; count: number }> }
 }
 
 async function adminRequest<T>(path: string, init: RequestInit = {}) {
@@ -1837,6 +1877,265 @@ export function createAdminSetupLink(userId: string | number) {
   return adminRequest<{ setup_url: string }>(`/users/${userId}/setup-link`, { method: "POST" })
 }
 
+// --- Platform admin: billing and operations ------------------------------------------
+
+export interface Invoice {
+  id: number
+  business_id: number
+  month: string
+  calls: number
+  minutes: number
+  orders: number
+  base_mxn: number
+  usage_mxn: number
+  total_mxn: number
+  status: "pending" | "paid"
+  due_on: string
+  days_overdue: number
+  paid_at: string | null
+  payment_method: string | null
+  payment_reference: string | null
+}
+
+export interface BusinessHealth {
+  level: "green" | "yellow" | "red"
+  score: number
+  signals: string[]
+  bad_pct: number
+  transfer_pct: number
+  conversion: number
+  drop_pct: number
+  previous_calls: number
+  rejected: number
+  voice_enabled: boolean
+}
+
+export interface Receivable extends Invoice {
+  business_name: string
+  is_blocked: boolean
+}
+
+export interface AdminCall {
+  id: number
+  business_id: number
+  business_name: string
+  phone_number: string
+  start_time: string
+  duration_seconds: number | null
+  status: string
+  resulted_in_order: boolean
+  transfer_requested: boolean
+  ai_summary: string | null
+  flags: string[]
+  reasons: string[]
+}
+
+export interface AdminCallDetail extends AdminCall {
+  end_time: string | null
+  transcript: string | null
+  confidence: number | null
+  order_id: number | null
+  tool_calls: Array<{ tool_name: string; payload: unknown; created_at: string }>
+}
+
+export interface AdminAlert {
+  type: "cost" | "repeat_caller" | "max_duration"
+  business_id: number
+  business_name: string
+  date: string
+  cost_mxn?: number
+  average_mxn?: number
+  phone_number?: string
+  calls?: number
+  call_id?: number
+}
+
+export interface ImportedMenu {
+  categories: Array<{
+    name: string
+    products: Array<{ name: string; description: string; price: number; modifiers: Array<{ group: string; name: string; price: number }> }>
+  }>
+}
+
+export function payAdminInvoice(id: number, payload: { method?: string; reference?: string }) {
+  return adminRequest<Invoice>(`/invoices/${id}/pay`, { method: "POST", body: JSON.stringify(payload) })
+}
+
+export function listAdminReceivables() {
+  return adminRequest<{ items: Receivable[]; dunning_days: number }>("/receivables")
+}
+
+export function listAdminProblemCalls(days = 7) {
+  return adminRequest<{ items: AdminCall[]; labels: Record<string, string> }>(`/calls/problems?days=${days}`)
+}
+
+export function getAdminCall(id: number) {
+  return adminRequest<AdminCallDetail>(`/calls/${id}`)
+}
+
+export function listAdminAlerts() {
+  return adminRequest<{ items: AdminAlert[] }>("/alerts")
+}
+
+export function getAdminPrompt(businessId: number) {
+  return adminRequest<{ prompt: string; special_instructions: string | null }>(`/businesses/${businessId}/prompt`)
+}
+
+export function updateAdminPrompt(businessId: number, specialInstructions: string) {
+  return adminRequest<{ prompt: string; special_instructions: string | null }>(`/businesses/${businessId}/prompt`, {
+    method: "PUT",
+    body: JSON.stringify({ special_instructions: specialInstructions }),
+  })
+}
+
+export function listAdminTemplates() {
+  return adminRequest<Array<{ key: string; label: string }>>("/templates")
+}
+
+export function applyAdminTemplate(businessId: number, template: string) {
+  return adminRequest<unknown>(`/businesses/${businessId}/template`, { method: "POST", body: JSON.stringify({ template }) })
+}
+
+export function assignAdminNumber(businessId: number, phoneNumber: string | null) {
+  return adminRequest<{ twilio_phone_number: string | null }>(`/businesses/${businessId}/twilio-number`, {
+    method: "PUT",
+    body: JSON.stringify({ phone_number: phoneNumber }),
+  })
+}
+
+export function moveAdminDemoNumber(businessId: number) {
+  return adminRequest<{ twilio_phone_number: string; taken_from: string[] }>(`/businesses/${businessId}/demo-number`, { method: "POST" })
+}
+
+export function searchAdminTwilioNumbers(country: string, areaCode: string) {
+  const query = new URLSearchParams({ country, area_code: areaCode })
+  return adminRequest<Array<{ phone_number: string; friendly_name: string; locality: string | null; region: string | null }>>(`/twilio/numbers?${query}`)
+}
+
+export function buyAdminTwilioNumber(businessId: number, phoneNumber: string) {
+  return adminRequest<{ twilio_phone_number: string }>(`/businesses/${businessId}/twilio-number/buy`, {
+    method: "POST",
+    body: JSON.stringify({ phone_number: phoneNumber, confirm: true }),
+  })
+}
+
+export function releaseAdminTwilioNumber(businessId: number) {
+  return adminRequest<{ released: boolean }>(`/businesses/${businessId}/twilio-number/release`, {
+    method: "POST",
+    body: JSON.stringify({ confirm: true }),
+  })
+}
+
+export function previewAdminMenuImport(businessId: number, file: File) {
+  const body = new FormData()
+  body.append("file", file)
+  return adminRequest<ImportedMenu>(`/businesses/${businessId}/menu-import`, { method: "POST", body })
+}
+
+export function applyAdminMenuImport(businessId: number, menu: ImportedMenu) {
+  return adminRequest<{ categories: number; products: number }>(`/businesses/${businessId}/menu-import/apply`, {
+    method: "POST",
+    body: JSON.stringify(menu),
+  })
+}
+
+// Advanced bot settings, edited by the platform admin through the business-scoped endpoints.
+export interface AdminAdvancedBot {
+  geo_catalog_version_id: number | null
+  locality_code: string | null
+  voice_address_mode: "off" | "shadow" | "candidate" | "enforce"
+  voice_menu_v2_enabled: boolean
+}
+
+export async function getAdminAdvancedBot(businessId: number) {
+  const [business, settings, catalogs] = await Promise.all([
+    apiFetch<{ data: { geo_catalog_version_id: number | null; locality_code: string | null } }>("/api/v1/businesses/current", { method: "GET", auth: true, businessId }),
+    apiFetch<{ data: { voice_address_mode?: AdminAdvancedBot["voice_address_mode"]; voice_menu_v2_enabled?: boolean } }>("/api/v1/businesses/current/settings", { method: "GET", auth: true, businessId }),
+    apiFetch<{ data: AddressCatalogVersion[] }>("/api/v1/businesses/current/address-catalogs", { method: "GET", auth: true, businessId }),
+  ])
+  return {
+    values: {
+      geo_catalog_version_id: business.data.geo_catalog_version_id ?? null,
+      locality_code: business.data.locality_code ?? null,
+      voice_address_mode: settings.data.voice_address_mode ?? "off",
+      voice_menu_v2_enabled: Boolean(settings.data.voice_menu_v2_enabled),
+    } as AdminAdvancedBot,
+    catalogs: catalogs.data,
+  }
+}
+
+export async function listAdminCatalogLocalities(businessId: number, versionId: number) {
+  const response = await apiFetch<{ data: AddressLocality[] }>(`/api/v1/businesses/current/address-catalogs/${versionId}/localities`, { method: "GET", auth: true, businessId })
+  return response.data
+}
+
+export async function saveAdminAdvancedBot(businessId: number, values: AdminAdvancedBot) {
+  await apiFetch("/api/v1/businesses/current/location", {
+    method: "PUT",
+    auth: true,
+    businessId,
+    body: JSON.stringify({ geo_catalog_version_id: values.geo_catalog_version_id, locality_code: values.locality_code }),
+  })
+  await apiFetch("/api/v1/businesses/current/settings", {
+    method: "PUT",
+    auth: true,
+    businessId,
+    body: JSON.stringify({ voice_address_mode: values.voice_address_mode, voice_menu_v2_enabled: values.voice_menu_v2_enabled }),
+  })
+}
+
+const VIEWING_AS_KEY = "voiceorder_viewing_as"
+
+type ViewingAs = { id: number; name: string; previousBusinessId: string | null; previousBusinesses: string | null }
+
+function tokenStorage() {
+  if (typeof window === "undefined") return null
+  return sessionStorage.getItem(STORAGE_KEYS.token) ? sessionStorage : localStorage
+}
+
+/** Opens a client's panel as a platform admin: logs the entry, then points the session at that business. */
+export async function enterAdminBusiness(businessId: number) {
+  const business = await adminRequest<{ id: number; name: string }>(`/businesses/${businessId}/impersonate`, { method: "POST" })
+  const storage = tokenStorage()
+  if (!storage) return
+  if (!storage.getItem(VIEWING_AS_KEY)) {
+    const saved: ViewingAs = {
+      id: business.id,
+      name: business.name,
+      previousBusinessId: storage.getItem(STORAGE_KEYS.businessId),
+      previousBusinesses: storage.getItem(STORAGE_KEYS.businesses),
+    }
+    storage.setItem(VIEWING_AS_KEY, JSON.stringify(saved))
+  } else {
+    const saved = JSON.parse(storage.getItem(VIEWING_AS_KEY) as string) as ViewingAs
+    storage.setItem(VIEWING_AS_KEY, JSON.stringify({ ...saved, id: business.id, name: business.name }))
+  }
+  const others = getStoredBusinesses().filter((item: { id?: number }) => item.id !== business.id)
+  storage.setItem(STORAGE_KEYS.businesses, JSON.stringify([...others, { ...business, role: "owner", is_blocked: false }]))
+  storage.setItem(STORAGE_KEYS.businessId, String(business.id))
+}
+
+export function getViewingAs(): ViewingAs | null {
+  const raw = getStoredValue(VIEWING_AS_KEY)
+  if (!raw) return null
+  try {
+    return JSON.parse(raw) as ViewingAs
+  } catch {
+    return null
+  }
+}
+
+export function exitAdminBusiness() {
+  const storage = tokenStorage()
+  const saved = getViewingAs()
+  if (!storage || !saved) return
+  if (saved.previousBusinesses) storage.setItem(STORAGE_KEYS.businesses, saved.previousBusinesses)
+  else storage.removeItem(STORAGE_KEYS.businesses)
+  if (saved.previousBusinessId) storage.setItem(STORAGE_KEYS.businessId, saved.previousBusinessId)
+  else storage.removeItem(STORAGE_KEYS.businessId)
+  storage.removeItem(VIEWING_AS_KEY)
+}
+
 export async function getPasswordSetup(token: string) {
   const response = await apiFetch<{ data: { email: string; name: string } }>(`/api/v1/auth/password-setup?token=${encodeURIComponent(token)}`, { method: "GET" })
   return response.data
@@ -1844,4 +2143,111 @@ export async function getPasswordSetup(token: string) {
 
 export function submitPasswordSetup(token: string, password: string) {
   return apiFetch("/api/v1/auth/password-setup", { method: "POST", body: JSON.stringify({ token, password }) })
+}
+
+// --- Panel del dueño (frente 4): pedido, corte, repartidor ---
+
+export async function getOrder(orderId: string) {
+  const response = await apiFetch<{ data: BackendOrder }>(`/api/v1/orders/${orderId}`, { method: "GET", auth: true })
+  return mapOrder(response.data)
+}
+
+export async function sendOrderWithDriver(orderId: string, driver: { name: string; phone?: string }) {
+  const response = await apiFetch<{ data: BackendOrder }>(`/api/v1/orders/${orderId}`, {
+    method: "PUT",
+    auth: true,
+    body: JSON.stringify({ status: "out_for_delivery", driver_name: driver.name, driver_phone: driver.phone ?? null }),
+  })
+  return mapOrder(response.data)
+}
+
+export async function getDriverLink(orderId: string) {
+  const response = await apiFetch<{ data: { token: string } }>(`/api/v1/orders/${orderId}/driver-link`, { method: "POST", auth: true })
+  return `${window.location.origin}/r/${response.data.token}`
+}
+
+export type CashReportRow = { key: string; count: number; total: number; commission_pct?: number; commission?: number; net?: number }
+
+export type CashReport = {
+  date: string
+  orders: number
+  cancelled: number
+  total: number
+  by_payment: CashReportRow[]
+  by_channel: CashReportRow[]
+  by_driver: Array<{
+    name: string
+    phone: string | null
+    count: number
+    total: number
+    cash_expected: number
+    change_to_carry: number
+    pending: number
+  }>
+}
+
+export async function getCashReport(date?: string) {
+  const suffix = date ? `?date=${encodeURIComponent(date)}` : ""
+  const response = await apiFetch<{ data: CashReport }>(`/api/v1/orders/cash-report${suffix}`, { method: "GET", auth: true })
+  return response.data
+}
+
+export type DriverView = {
+  folio: string
+  business_name: string | null
+  business_phone: string | null
+  customer_name: string
+  phone_number: string
+  status: string
+  type: "pickup" | "delivery"
+  delivery_address: string | null
+  delivery_references: string | null
+  notes: string | null
+  payment_method: "cash" | "card" | "online"
+  total: string
+  cash_change_for: string | null
+  change_due: string
+  driver_name: string | null
+  items: Array<{ name: string; quantity: number; modifiers: string[] }>
+}
+
+export async function getDriverView(token: string) {
+  const response = await apiFetch<{ data: DriverView }>(`/api/v1/public/delivery/${encodeURIComponent(token)}`, { method: "GET" })
+  return response.data
+}
+
+export async function markDriverDelivered(token: string) {
+  const response = await apiFetch<{ data: DriverView }>(`/api/v1/public/delivery/${encodeURIComponent(token)}/delivered`, { method: "POST" })
+  return response.data
+}
+
+export function switchBusiness(businessId: string | number) {
+  setStoredBusinessId(String(businessId))
+}
+
+export async function setCustomerBlocked(customerId: string, blocked: boolean) {
+  await apiFetch(`/api/v1/customers/${customerId}/block`, { method: "PUT", auth: true, body: JSON.stringify({ blocked }) })
+}
+
+export type KitchenBusy = { busy: boolean; extra_minutes: number; until: string | null }
+
+export async function getKitchenBusy() {
+  const response = await apiFetch<{ data: KitchenBusy }>("/api/v1/businesses/current/busy", { method: "GET", auth: true })
+  return response.data
+}
+
+export async function setKitchenBusy(extraMinutes: number | null) {
+  const response = await apiFetch<{ data: KitchenBusy }>("/api/v1/businesses/current/busy", extraMinutes
+    ? { method: "POST", auth: true, body: JSON.stringify({ extra_minutes: extraMinutes, for_minutes: 60 }) }
+    : { method: "DELETE", auth: true })
+  return response.data
+}
+
+export async function teachProductAlias(productId: string, phrase: string) {
+  const response = await apiFetch<{ message?: string }>(`/api/v1/menu/products/${productId}/aliases`, {
+    method: "POST",
+    auth: true,
+    body: JSON.stringify({ phrase }),
+  })
+  return response.message
 }

@@ -1,6 +1,8 @@
 from __future__ import annotations
 
-from contextlib import asynccontextmanager
+import asyncio
+import logging
+from contextlib import AsyncExitStack, asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, AsyncIterator
@@ -9,6 +11,24 @@ from google import genai
 from google.genai import types
 
 from app.services.voice_runtime import VoiceRuntimeConfig
+
+logger = logging.getLogger(__name__)
+
+# 1011 internal error, 1012 restart, 1013 try again later, 1014 bad gateway.
+_TRANSIENT_CLOSE_CODES = {1011, 1012, 1013, 1014}
+
+
+def is_transient_connect_error(exc: BaseException) -> bool:
+    """Errors worth a quick retry when opening the Live session: rate limit, server errors, network."""
+    if isinstance(exc, (ConnectionError, TimeoutError, asyncio.TimeoutError, OSError)):
+        return True
+    status = getattr(exc, "code", None)
+    if not isinstance(status, int):
+        status = getattr(getattr(exc, "response", None), "status_code", None)
+    if isinstance(status, int) and (status == 429 or 500 <= status < 600):
+        return True
+    close_frame = getattr(exc, "rcvd", None)
+    return close_frame is not None and getattr(close_frame, "code", None) in _TRANSIENT_CLOSE_CODES
 
 
 @dataclass(frozen=True)
@@ -93,13 +113,30 @@ class GeminiLiveProvider:
             http_options={"api_version": self.runtime.gemini_http_api_version},
         )
         try:
-            async with client.aio.live.connect(
-                model=self.runtime.gemini_model,
-                config=self._config(),
-            ) as session:
+            async with AsyncExitStack() as stack:
+                session = await self._open_with_retry(stack, client)
                 yield session
         finally:
             await client.aio.aclose()
+
+    async def _open_with_retry(self, stack: AsyncExitStack, client: Any) -> Any:
+        retries = max(int(self.runtime.gemini_connect_retries), 0)
+        for attempt in range(retries + 1):
+            try:
+                return await stack.enter_async_context(
+                    client.aio.live.connect(model=self.runtime.gemini_model, config=self._config())
+                )
+            except Exception as exc:
+                if attempt >= retries or not is_transient_connect_error(exc):
+                    raise
+                # The caller hears silence meanwhile, so keep the backoff short.
+                delay = 0.4 * (2 ** attempt)
+                logger.warning(
+                    "Gemini Live connect failed (%s), retry %s/%s in %.1fs",
+                    type(exc).__name__, attempt + 1, retries, delay,
+                )
+                await asyncio.sleep(delay)
+        raise RuntimeError("unreachable")
 
     async def send_audio(self, session: Any, pcm_16k: bytes) -> None:
         await session.send_realtime_input(
@@ -109,7 +146,8 @@ class GeminiLiveProvider:
     async def start_greeting(self, session: Any, welcome_message: str, customer_name: str | None = None) -> None:
         instruction = (
             "La llamada acaba de conectarse. Saluda ahora al cliente en voz alta y abre la conversación. "
-            f"Usa este mensaje como base: {welcome_message}"
+            f"Usa este mensaje como base: {welcome_message} "
+            "Menciona en pocas palabras que te atiende el asistente virtual."
         )
         if customer_name and customer_name != "Cliente telefónico":
             # Returning caller: greet by name (another person may use the phone, so keep it light).

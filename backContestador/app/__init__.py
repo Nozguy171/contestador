@@ -1,3 +1,4 @@
+import logging
 import os
 
 from flask import Flask
@@ -5,7 +6,7 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 
 from app.api import register_blueprints
 from app.api.voice_socket import register_voice_socket
-from app.cli import create_admin, create_platform_admin, import_address_catalog
+from app.cli import close_stale_calls_command, create_admin, create_platform_admin, import_address_catalog
 from app.config import config_by_name
 from app.extensions import cors, db, jwt, migrate, sock
 from app.utils.responses import error
@@ -30,6 +31,13 @@ def create_app(config_name=None):
     app.cli.add_command(create_admin)
     app.cli.add_command(create_platform_admin)
     app.cli.add_command(import_address_catalog)
+    app.cli.add_command(close_stale_calls_command)
+    from app.cli import billing_dunning_command, close_month_command, exchange_rate_command, sync_costs_command
+
+    for command in (close_month_command, billing_dunning_command, sync_costs_command, exchange_rate_command):
+        app.cli.add_command(command)
+    # Call start/end/rejected lines are INFO; Flask's logger would drop them under gunicorn.
+    app.logger.setLevel(logging.INFO)
 
     @app.errorhandler(404)
     def handle_404(_):

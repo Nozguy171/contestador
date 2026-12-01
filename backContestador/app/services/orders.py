@@ -1,10 +1,15 @@
+from datetime import datetime, time, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 from uuid import uuid4
+from zoneinfo import ZoneInfo
+
+from sqlalchemy import func
 
 from app.extensions import db
 from app.models import Order, OrderItem, OrderItemModifier, OrderStatusHistory, Product
 from app.models.enums import ChangedByType, OrderStatus, OrderType, PaymentMethod
 from app.services.customers import get_or_create_customer
+from app.services.inventory import cart_stock_shortages
 from app.services.promotions import calculate_best_promotion
 
 
@@ -89,6 +94,7 @@ def build_order_items(order, items_payload):
             price=price,
             notes=raw_item.get("notes"),
             line_total=Decimal("0.00"),
+            is_upsell=bool(raw_item.get("is_upsell")),
         )
 
         for raw_modifier in raw_item.get("modifiers", []):
@@ -119,6 +125,60 @@ def append_status_history(order, status, changed_by_type=ChangedByType.USER, cha
             changed_by_label=changed_by_label,
         )
     )
+
+
+def modifier_label(modifier):
+    if modifier.action == "remove":
+        return f"Sin {modifier.name}"
+    if modifier.action == "add":
+        return f"Agregar {modifier.name}"
+    return modifier.name
+
+
+def validate_modifiers(product, raw_modifier_ids):
+    """Single check for a line's modifiers (voice cart, voice quote and POS).
+
+    Returns (sorted ids, modifier payloads, modifier total)."""
+    try:
+        modifier_ids = [int(value) for value in (raw_modifier_ids or [])]
+    except (TypeError, ValueError) as exc:
+        raise OrderValidationError("Los modificadores son inválidos.") from exc
+    if len(modifier_ids) != len(set(modifier_ids)):
+        raise OrderValidationError("No repitas el mismo modificador.")
+    modifier_map = {
+        item.id: item
+        for item in product.modifiers
+        if item.is_active and item.id in modifier_ids
+    }
+    if len(modifier_map) != len(modifier_ids):
+        raise OrderValidationError(f"Hay modificadores inválidos para {product.name}.")
+    required_groups = {
+        item.group_name
+        for item in product.modifiers
+        if item.is_active and item.action == "choice" and item.is_required
+    }
+    choice_groups = set()
+    for item in modifier_map.values():
+        if item.action != "choice":
+            continue
+        if item.group_name in choice_groups:
+            raise OrderValidationError(f"Sólo puedes elegir una opción de {item.group_name} para {product.name}.")
+        choice_groups.add(item.group_name)
+    missing_groups = sorted(required_groups - choice_groups)
+    if missing_groups:
+        raise OrderValidationError(f"Elige una opción de {', '.join(missing_groups)} para {product.name}.")
+    modifiers = [
+        {
+            "id": item.id,
+            "name": modifier_label(item),
+            "group": item.group_name,
+            "action": item.action,
+            "price": f"{_to_decimal(item.price):.2f}",
+        }
+        for item in sorted(modifier_map.values(), key=lambda row: (row.sort_order, row.id))
+    ]
+    total = sum((Decimal(item["price"]) for item in modifiers), Decimal("0.00"))
+    return [item["id"] for item in modifiers], modifiers, total
 
 
 def _required_text(payload, field, label):
@@ -164,7 +224,7 @@ def quote_voice_order(*, business, cart, checkout):
     payment_allowed = {
         PaymentMethod.CASH: not settings or settings.accept_cash,
         PaymentMethod.CARD: not settings or settings.accept_card,
-        PaymentMethod.ONLINE: not settings or settings.accept_online,
+        PaymentMethod.ONLINE: bool(settings and settings.accept_online),
     }
     delivery_methods = getattr(settings, "delivery_payment_methods", None) if settings else None
     if order_type == OrderType.DELIVERY and delivery_methods is not None:
@@ -178,13 +238,11 @@ def quote_voice_order(*, business, cart, checkout):
         try:
             product_id = int(raw_item.get("product_id"))
             quantity = int(raw_item.get("quantity", 1))
-            modifier_ids = [int(value) for value in raw_item.get("modifier_ids", [])]
+            modifier_ids = raw_item.get("modifier_ids", [])
         except (TypeError, ValueError) as exc:
             raise OrderValidationError("Hay un producto, cantidad o modificador inválido.") from exc
         if quantity < 1 or quantity > 99:
             raise OrderValidationError("La cantidad de cada producto debe estar entre 1 y 99.")
-        if len(modifier_ids) != len(set(modifier_ids)):
-            raise OrderValidationError("Un modificador está repetido en el mismo producto.")
 
         product = Product.query.filter_by(
             id=product_id,
@@ -194,50 +252,7 @@ def quote_voice_order(*, business, cart, checkout):
         if not product or product.is_sold_out:
             raise OrderValidationError(f"El producto {product_id} no está disponible.")
 
-        modifier_map = {
-            modifier.id: modifier
-            for modifier in product.modifiers
-            if modifier.is_active and modifier.id in modifier_ids
-        }
-        if len(modifier_map) != len(modifier_ids):
-            raise OrderValidationError(f"Hay modificadores inválidos para {product.name}.")
-        choice_groups = set()
-        required_groups = {
-            modifier.group_name
-            for modifier in product.modifiers
-            if modifier.is_active and modifier.action == "choice" and modifier.is_required
-        }
-        for modifier in modifier_map.values():
-            if modifier.action != "choice":
-                continue
-            if modifier.group_name in choice_groups:
-                raise OrderValidationError(
-                    f"Sólo puedes elegir una opción de {modifier.group_name} para {product.name}."
-                )
-            choice_groups.add(modifier.group_name)
-        missing_groups = sorted(required_groups - choice_groups)
-        if missing_groups:
-            raise OrderValidationError(
-                f"Elige una opción de {', '.join(missing_groups)} para {product.name}."
-            )
-
-        modifiers = [
-            {
-                "id": modifier.id,
-                "name": (
-                    f"Sin {modifier.name}"
-                    if modifier.action == "remove"
-                    else f"Agregar {modifier.name}"
-                    if modifier.action == "add"
-                    else modifier.name
-                ),
-                "group": modifier.group_name,
-                "action": modifier.action,
-                "price": f"{modifier.price:.2f}",
-            }
-            for modifier in sorted(modifier_map.values(), key=lambda item: (item.sort_order, item.id))
-        ]
-        modifier_total = sum((_to_decimal(item["price"]) for item in modifiers), Decimal("0.00"))
+        modifier_ids, modifiers, modifier_total = validate_modifiers(product, modifier_ids)
         line_total = (product.price + modifier_total) * quantity
         subtotal += line_total
         quote_items.append(
@@ -251,7 +266,14 @@ def quote_voice_order(*, business, cart, checkout):
                 "modifiers": modifiers,
                 "notes": str(raw_item.get("notes") or "").strip() or None,
                 "line_total": f"{line_total:.2f}",
+                "is_upsell": bool(raw_item.get("is_upsell")),
             }
+        )
+
+    shortages = cart_stock_shortages(business.id, quote_items)
+    if shortages:
+        raise OrderValidationError(
+            f"No alcanza el inventario para: {', '.join(shortages)}. Ofrece otra cosa o menos cantidad."
         )
 
     if order_type == OrderType.DELIVERY and settings and settings.minimum_order_delivery:
@@ -358,6 +380,7 @@ def create_order_from_quote(
         ai_call_summary=ai_call_summary,
         transcript_preview=transcript_preview,
         source=source,
+        estimated_minutes=estimate_ready_minutes(business)["minutes"],
     )
     if phone_number != "MOSTRADOR":
         order.customer = get_or_create_customer(
@@ -374,6 +397,7 @@ def create_order_from_quote(
                 "quantity": item["quantity"],
                 "price": item["unit_price"],
                 "notes": item.get("notes"),
+                "is_upsell": bool(item.get("is_upsell")),
                 "modifiers": [
                     {
                         "product_modifier_id": modifier["id"],
@@ -398,3 +422,132 @@ def create_order_from_quote(
     if order.customer:
         order.customer.last_order_at = order.created_at
     return order
+
+
+# Kitchen load: each order still being made adds this much to the wait.
+# shortcut: fixed for every business; make it a setting if owners ask to tune it.
+MINUTES_PER_OPEN_ORDER = 3
+OPEN_KITCHEN_STATUSES = (OrderStatus.NEW, OrderStatus.CONFIRMED, OrderStatus.PREPARING)
+UPSELL_LOOKBACK_WEEKS = 8
+
+
+def _business_zone(business):
+    settings = getattr(business, "settings", None)
+    try:
+        return ZoneInfo(getattr(settings, "timezone", None) or "America/Tijuana")
+    except Exception:
+        return ZoneInfo("America/Tijuana")
+
+
+def _local_day_start_utc(business, now):
+    zone = _business_zone(business)
+    local_day = now.astimezone(zone).date()
+    return datetime.combine(local_day, time.min, tzinfo=zone).astimezone(timezone.utc)
+
+
+def _aware(value):
+    if value is None:
+        return None
+    return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+
+
+def busy_status(settings, now=None):
+    """Extra minutes while the owner marked the kitchen as saturated, else 0."""
+    now = now or datetime.now(timezone.utc)
+    until = _aware(getattr(settings, "busy_until", None)) if settings else None
+    if not until or until <= now:
+        return {"busy": False, "extra_minutes": 0, "until": None}
+    return {"busy": True, "extra_minutes": int(settings.busy_extra_minutes or 0), "until": until.isoformat()}
+
+
+def estimate_ready_minutes(business, now=None, open_orders=None):
+    """prep time + open orders today x MINUTES_PER_OPEN_ORDER (+ busy extra). None when prep time is not set."""
+    now = now or datetime.now(timezone.utc)
+    settings = getattr(business, "settings", None)
+    busy = busy_status(settings, now)
+    prep = getattr(settings, "estimated_prep_time_minutes", None) if settings else None
+    if open_orders is None:
+        open_orders = Order.query.filter(
+            Order.business_id == business.id,
+            Order.status.in_(OPEN_KITCHEN_STATUSES),
+            Order.created_at >= _local_day_start_utc(business, now),
+        ).count()
+    minutes = None
+    if prep:
+        minutes = int(prep) + open_orders * MINUTES_PER_OPEN_ORDER + busy["extra_minutes"]
+    return {"minutes": minutes, "open_orders": open_orders, **busy}
+
+
+def suggest_upsell(business, product_ids, now=None):
+    """The product most often ordered together with the cart's products in the last 8 weeks."""
+    product_ids = {int(item) for item in product_ids if item}
+    if not product_ids:
+        return None
+    now = now or datetime.now(timezone.utc)
+    other = db.aliased(OrderItem)
+    rows = (
+        db.session.query(other.product_id, func.count(func.distinct(other.order_id)).label("times"))
+        .join(OrderItem, OrderItem.order_id == other.order_id)
+        .join(Order, Order.id == other.order_id)
+        .filter(
+            Order.business_id == business.id,
+            Order.status != OrderStatus.CANCELLED,
+            Order.created_at >= now - timedelta(weeks=UPSELL_LOOKBACK_WEEKS),
+            OrderItem.product_id.in_(product_ids),
+            other.product_id.isnot(None),
+            other.product_id.notin_(product_ids),
+        )
+        .group_by(other.product_id)
+        .order_by(func.count(func.distinct(other.order_id)).desc(), other.product_id)
+        .limit(5)
+        .all()
+    )
+    for product_id, times in rows:
+        product = Product.query.filter_by(id=product_id, business_id=business.id, is_active=True, is_sold_out=False).first()
+        if product and not cart_stock_shortages(business.id, [{"product_id": product.id, "quantity": 1}]):
+            return {"id": product.id, "name": product.name, "price": f"{_to_decimal(product.price):.2f}", "times": times}
+    return None
+
+
+ORDER_STATUS_LABELS = {
+    OrderStatus.NEW: "recibido, aún no lo empiezan",
+    OrderStatus.CONFIRMED: "confirmado por el negocio",
+    OrderStatus.PREPARING: "en preparación",
+    OrderStatus.READY: "listo",
+    OrderStatus.OUT_FOR_DELIVERY: "en camino",
+    OrderStatus.DELIVERED: "entregado",
+    OrderStatus.CANCELLED: "cancelado",
+}
+
+
+def caller_order_status(business, phone_number, now=None):
+    """Latest order of today from this phone, for '¿ya viene mi pedido?'."""
+    from app.utils.phone import normalize_phone_number
+
+    now = now or datetime.now(timezone.utc)
+    phones = {value for value in (phone_number, normalize_phone_number(phone_number)) if value}
+    if not phones:
+        return None
+    order = (
+        Order.query.filter(
+            Order.business_id == business.id,
+            Order.phone_number.in_(phones),
+            Order.created_at >= _local_day_start_utc(business, now),
+        )
+        .order_by(Order.created_at.desc(), Order.id.desc())
+        .first()
+    )
+    if not order:
+        return None
+    result = {
+        "folio": order.folio,
+        "status": order.status.value,
+        "status_label": ORDER_STATUS_LABELS[order.status],
+        "order_type": order.type.value,
+        "total": f"{_to_decimal(order.total):.2f}",
+        "items": [f"{item.quantity} {item.name_snapshot}" for item in order.items],
+    }
+    if order.status in OPEN_KITCHEN_STATUSES and order.estimated_minutes:
+        elapsed = (now - _aware(order.created_at)).total_seconds() / 60
+        result["ready_in_minutes"] = max(0, round(order.estimated_minutes - elapsed))
+    return result

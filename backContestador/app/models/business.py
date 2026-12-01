@@ -105,7 +105,8 @@ class BusinessSetting(TimestampMixin, SerializerMixin, db.Model):
     estimated_prep_time_minutes = db.Column(db.Integer, nullable=True)
     accept_cash = db.Column(db.Boolean, nullable=False, default=True, server_default=db.true())
     accept_card = db.Column(db.Boolean, nullable=False, default=True, server_default=db.true())
-    accept_online = db.Column(db.Boolean, nullable=False, default=True, server_default=db.true())
+    # No payment gateway exists yet: online payment stays off unless the owner turns it on for the POS.
+    accept_online = db.Column(db.Boolean, nullable=False, default=False, server_default=db.false())
     delivery_payment_methods = db.Column(JSON_VARIANT, nullable=True)
     cash_only_threshold = db.Column(db.Numeric(10, 2), nullable=True)
     require_prepayment = db.Column(db.Boolean, nullable=False, default=False, server_default=db.false())
@@ -115,11 +116,16 @@ class BusinessSetting(TimestampMixin, SerializerMixin, db.Model):
     timezone = db.Column(
         db.String(64),
         nullable=False,
-        default="America/Mexico_City",
-        server_default="America/Mexico_City",
+        default="America/Tijuana",
+        server_default="America/Tijuana",
     )
     voice_address_mode = db.Column(db.String(16), nullable=False, default="off", server_default="off")
     voice_menu_v2_enabled = db.Column(db.Boolean, nullable=False, default=False, server_default=db.false())
+    # Rush hour: while busy_until is in the future every estimate gets busy_extra_minutes more.
+    busy_until = db.Column(db.DateTime(timezone=True), nullable=True)
+    busy_extra_minutes = db.Column(db.Integer, nullable=True)
+    # Delivery-app commission % per channel, e.g. {"didi": 25, "rappi": 30}.
+    channel_commissions = db.Column(JSON_VARIANT, nullable=True)
 
     business = db.relationship("Business", back_populates="settings")
 

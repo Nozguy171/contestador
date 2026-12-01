@@ -4,6 +4,8 @@ import { useEffect, useMemo, useState } from "react"
 import { DashboardLayout } from "@/components/dashboard/dashboard-layout"
 import { StatusBadge } from "@/components/dashboard/status-badge"
 import { OrderDetailDrawer } from "@/components/orders/order-detail-drawer"
+import { DriverDialog } from "@/components/orders/driver-dialog"
+import { NewOrderAlert } from "@/components/orders/new-order-alert"
 import { Card, CardContent } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -25,7 +27,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
 import { listOrders, updateOrderStatus } from "@/lib/api"
-import { getNextOrderStatus, getStatusActionLabel, orderStatusMeta } from "@/lib/order-status"
+import { getNextOrderStatus, getStatusActionLabel, orderSourceLabel, orderStatusMeta } from "@/lib/order-status"
 import type { Order, OrderStatus } from "@/lib/types"
 import { toast } from "sonner"
 import {
@@ -66,10 +68,6 @@ function formatCurrency(amount: number) {
   return new Intl.NumberFormat("es-MX", { style: "currency", currency: "MXN" }).format(amount)
 }
 
-function sourceLabel(source: Order["source"]) {
-  return source === "voice" ? "Llamada" : source === "kiosk" ? "Autoservicio" : "POS"
-}
-
 export default function OrdersPage() {
   const [orders, setOrders] = useState<Order[]>([])
   const [searchQuery, setSearchQuery] = useState("")
@@ -80,23 +78,37 @@ export default function OrdersPage() {
   const [errorMessage, setErrorMessage] = useState("")
   const [updatingId, setUpdatingId] = useState<string | null>(null)
   const [cancelOrder, setCancelOrder] = useState<Order | null>(null)
+  const [driverOrder, setDriverOrder] = useState<Order | null>(null)
 
   useEffect(() => {
+    let active = true
+
     async function loadOrders() {
       try {
-        setIsLoading(true)
-        setErrorMessage("")
         const data = await listOrders()
+        if (!active) return
+        setErrorMessage("")
         setOrders(data)
+        setSelectedOrder((current) => (current ? data.find((order) => order.id === current.id) ?? current : current))
       } catch (error) {
-        setErrorMessage(error instanceof Error ? error.message : "No se pudieron cargar las órdenes.")
+        if (active) setErrorMessage(error instanceof Error ? error.message : "No se pudieron cargar las órdenes.")
       } finally {
-        setIsLoading(false)
+        if (active) setIsLoading(false)
       }
     }
 
-    loadOrders()
+    void loadOrders()
+    const poller = window.setInterval(() => void loadOrders(), 5000)
+    return () => {
+      active = false
+      window.clearInterval(poller)
+    }
   }, [])
+
+  const applyUpdatedOrder = (updatedOrder: Order) => {
+    setOrders((prev) => prev.map((order) => (order.id === updatedOrder.id ? updatedOrder : order)))
+    setSelectedOrder((current) => (current?.id === updatedOrder.id ? updatedOrder : current))
+  }
 
   const filteredOrders = useMemo(() => {
     return orders.filter((order) => {
@@ -147,6 +159,10 @@ export default function OrdersPage() {
       setCancelOrder(order)
       return
     }
+    if (newStatus === "out_for_delivery") {
+      setDriverOrder(order)
+      return
+    }
     void handleStatusChange(order.id, newStatus)
   }
 
@@ -160,6 +176,8 @@ export default function OrdersPage() {
             Administra en un solo lugar los pedidos de llamadas, POS y autoservicio.
           </p>
         </div>
+
+        <NewOrderAlert orders={orders} />
 
         {/* Filters */}
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -255,7 +273,7 @@ export default function OrdersPage() {
                               {order.type === "delivery" ? "Entrega" : "Recoger"}
                             </Badge>
                             <Badge variant={order.source === "voice" ? "default" : "secondary"} className="text-xs">
-                              {sourceLabel(order.source)}
+                              {orderSourceLabel(order.source)}
                             </Badge>
                           </div>
                           <div className="mt-2 flex flex-col gap-1 text-sm text-muted-foreground sm:flex-row sm:items-center sm:gap-4">
@@ -353,6 +371,8 @@ export default function OrdersPage() {
         }}
         isUpdating={updatingId === selectedOrder?.id}
       />
+
+      <DriverDialog order={driverOrder} onOpenChange={(open) => !open && setDriverOrder(null)} onSent={applyUpdatedOrder} />
 
       <AlertDialog open={Boolean(cancelOrder)} onOpenChange={(open) => !open && setCancelOrder(null)}>
         <AlertDialogContent>

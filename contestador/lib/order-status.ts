@@ -68,3 +68,14 @@ export function getStatusActionLabel(status: OrderStatus) {
     cancelled: "Cancelar pedido",
   }[status]
 }
+
+export function orderSourceLabel(source: Order["source"]) {
+  return {
+    voice: "Llamada",
+    pos: "POS",
+    kiosk: "Autoservicio",
+    didi: "DiDi Food",
+    rappi: "Rappi",
+    uber: "Uber Eats",
+  }[source] ?? "POS"
+}

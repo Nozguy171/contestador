@@ -68,7 +68,7 @@ function LoginPageContent() {
                 <PhoneCall className="h-5 w-5" />
               </div>
               <div>
-                <p className="text-sm font-medium text-foreground">VoiceOrder AI</p>
+                <p className="text-sm font-medium text-foreground">Contestador</p>
                 <p className="text-xs text-muted-foreground">
                   Gestión inteligente de pedidos por llamada
                 </p>
@@ -113,7 +113,7 @@ function LoginPageContent() {
                 <PhoneCall className="h-5 w-5" />
               </div>
               <div>
-                <p className="text-sm font-medium text-foreground">VoiceOrder AI</p>
+                <p className="text-sm font-medium text-foreground">Contestador</p>
                 <p className="text-xs text-muted-foreground">Bienvenido de nuevo</p>
               </div>
             </div>

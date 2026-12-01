@@ -4,8 +4,8 @@ import { Simulator } from "@/components/admin/simulator"
 
 import { FormEvent, Suspense, useCallback, useEffect, useMemo, useState } from "react"
 import Link from "next/link"
-import { useSearchParams } from "next/navigation"
-import { ArrowLeft, Loader2, Plus } from "lucide-react"
+import { useRouter, useSearchParams } from "next/navigation"
+import { ArrowLeft, ExternalLink, Loader2, Plus } from "lucide-react"
 import { toast } from "sonner"
 import {
   AdminLayout,
@@ -27,6 +27,15 @@ import { Textarea } from "@/components/ui/textarea"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { SetupLinkDialog, type SetupLink } from "@/components/admin/setup-link-dialog"
 import {
+  AdvancedBotSection,
+  InvoicesSection,
+  MenuGapsSection,
+  MenuSetupSection,
+  NumberSection,
+  PromptSection,
+  ReadinessSection,
+} from "@/components/admin/business-ops"
+import {
   Dialog,
   DialogContent,
   DialogFooter,
@@ -46,6 +55,7 @@ import {
 import {
   createAdminBusinessUser,
   createAdminSetupLink,
+  enterAdminBusiness,
   getAdminBusiness,
   getAdminSettings,
   setAdminBusinessBlocked,
@@ -173,6 +183,7 @@ function HistorySection({ business }: { business: AdminBusinessDetail }) {
               <thead>
                 <tr className="text-xs text-muted-foreground">
                   <th className="py-2 text-left font-normal">Mes</th>
+                  <th className="py-2 text-left font-normal"><span className="sr-only">Cerrado</span></th>
                   <th className="py-2 text-right font-normal">Llamadas</th>
                   <th className="py-2 text-right font-normal">Costo</th>
                   <th className="py-2 text-right font-normal">Cobro</th>
@@ -183,6 +194,7 @@ function HistorySection({ business }: { business: AdminBusinessDetail }) {
                 {business.history.map((row) => (
                   <tr key={row.month}>
                     <td className="py-2 pr-3 whitespace-nowrap first-letter:uppercase">{monthLabel(row.month, true)}</td>
+                    <td className="py-2 text-xs text-muted-foreground">{row.closed ? "Cerrado" : ""}</td>
                     <td className="py-2 pl-3 text-right tabular-nums">{row.calls}</td>
                     <td className="py-2 pl-3 text-right tabular-nums">{mxn.format(row.provider_mxn)}</td>
                     <td className="py-2 pl-3 text-right tabular-nums">{mxn.format(row.charge_mxn)}</td>
@@ -497,6 +509,21 @@ function BusinessDetail() {
     getAdminSettings().then(setSettings).catch(() => setSettings(null))
   }, [])
 
+  const [entering, setEntering] = useState(false)
+  const router = useRouter()
+
+  async function openPanel() {
+    if (!business) return
+    setEntering(true)
+    try {
+      await enterAdminBusiness(business.id)
+      router.push("/")
+    } catch (reason) {
+      toast.error(errorMessage(reason))
+      setEntering(false)
+    }
+  }
+
   const maxCharge = useMemo(() => Math.max(0.01, ...(business?.daily.map((day) => day.charge_mxn) ?? [0])), [business])
 
   if (!id) {
@@ -525,7 +552,15 @@ function BusinessDetail() {
             </p>
           ) : null}
         </div>
-        <MonthSelector month={month} onChange={setMonth} />
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+          {business ? (
+            <Button variant="outline" className="h-11 rounded-xl" disabled={entering} onClick={openPanel}>
+              {entering ? <Loader2 className="h-4 w-4 animate-spin" /> : <ExternalLink className="h-4 w-4" />}
+              Abrir panel de este negocio
+            </Button>
+          ) : null}
+          <MonthSelector month={month} onChange={setMonth} />
+        </div>
       </div>
 
       {!business || !stats ? (
@@ -557,8 +592,12 @@ function BusinessDetail() {
             ) : null}
           </Section>
 
+          <ReadinessSection items={business.readiness} />
+
           <div className="grid gap-6 lg:grid-cols-2">
             <div className="space-y-6">
+              <InvoicesSection invoices={business.invoices} onChanged={load} />
+              <NumberSection business={business} settings={settings} onChanged={load} />
               <PricingEditor business={business} settings={settings} onSaved={load} />
               <BlockSection business={business} onChanged={load} />
             </div>
@@ -583,7 +622,30 @@ function BusinessDetail() {
             </div>
           </div>
 
+          <div className="grid gap-6 lg:grid-cols-2">
+            <div className="space-y-6">
+              <MenuSetupSection business={business} onChanged={load} />
+              <MenuGapsSection gaps={business.menu_gaps} />
+            </div>
+            <div className="space-y-6">
+              <PromptSection businessId={business.id} />
+              <AdvancedBotSection businessId={business.id} />
+            </div>
+          </div>
+
           <UsersSection businessId={business.id} users={business.users} onChanged={load} />
+
+          {business.admin_access.length ? (
+            <Section title="Entradas de administradores">
+              <ul className="space-y-1 text-sm text-muted-foreground">
+                {business.admin_access.map((item) => (
+                  <li key={`${item.email}-${item.at}`} className="tabular-nums">
+                    {item.email} · {new Date(item.at).toLocaleString("es-MX", { timeZone: "America/Tijuana" })}
+                  </li>
+                ))}
+              </ul>
+            </Section>
+          ) : null}
         </>
       )}
     </div>

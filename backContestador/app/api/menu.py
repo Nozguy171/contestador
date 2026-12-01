@@ -340,9 +340,13 @@ def update_product(product_id):
             data["image_url"] = _image_url(data.get("image_url"))
         except ValueError as exc:
             return error(str(exc), 400)
+    availability_before = (item.is_active, item.is_sold_out)
     for field in ["category_id", "name", "description", "price", "image_url", "is_active", "is_sold_out", "aliases"]:
         if field in data:
             setattr(item, field, data[field])
+    if (item.is_active, item.is_sold_out) != availability_before:
+        # The owner decided by hand: restocking must not override it.
+        item.auto_sold_out = False
 
     if not _availability_is_valid(item.is_active, item.is_sold_out):
         return error("Un producto no puede estar disponible y agotado al mismo tiempo.", 400)
@@ -370,6 +374,31 @@ def update_product(product_id):
 
     db.session.commit()
     return success(_serialize_product(item), "Producto actualizado.")
+
+
+@bp.post("/products/<int:product_id>/aliases")
+@require_business("manager")
+def teach_product_alias(product_id):
+    """"Enséñale al bot": a phrase the bot did not understand becomes an alias of the product."""
+    item = Product.query.filter_by(id=product_id, business_id=g.current_business.id).first()
+    if not item:
+        return error("Producto no encontrado.", 404)
+    phrase = " ".join(str((request.get_json(silent=True) or {}).get("phrase") or "").split())
+    key = _alias_key(phrase)
+    if not key:
+        return error("Escribe la frase que dijo el cliente.", 400)
+    if len(phrase) > 80:
+        return error("La frase es muy larga; usa hasta 80 letras.", 400)
+    if key in {_alias_key(item.name), *(_alias_key(alias) for alias in item.aliases or [])}:
+        return success(_serialize_product(item), "El bot ya reconoce esa frase.")
+    for other in Product.query.filter(Product.business_id == g.current_business.id, Product.id != item.id).all():
+        if key in {_alias_key(other.name), *(_alias_key(alias) for alias in other.aliases or [])}:
+            return error(f"Esa frase ya es de {other.name}.", 409)
+    if len(item.aliases or []) >= 12:
+        return error("Este producto ya tiene 12 alias; quita uno antes.", 400)
+    item.aliases = [*(item.aliases or []), phrase]
+    db.session.commit()
+    return success(_serialize_product(item), "Listo, el bot ya lo entiende.", 201)
 
 
 @bp.delete("/products/<int:product_id>")

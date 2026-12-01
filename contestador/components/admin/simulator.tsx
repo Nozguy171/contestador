@@ -119,3 +119,65 @@ export function Simulator({ initial, current, usdMxn, showBusinesses = false, ti
     </Card>
   )
 }
+
+const SAVINGS_FIELDS = [
+  { key: "missedPerDay", label: "Llamadas perdidas al día", step: "1" },
+  { key: "ticket", label: "Ticket promedio (MXN)", step: "10" },
+  { key: "conversion", label: "% que habría pedido", step: "5" },
+  { key: "days", label: "Días abiertos al mes", step: "1" },
+] as const
+
+type SavingsValues = Record<(typeof SAVINGS_FIELDS)[number]["key"], number>
+
+/** Pitch for a prospect: sales lost to unanswered calls vs. what the service would cost them. */
+export function SavingsCalculator({ fee }: { fee: number }) {
+  const initial: SavingsValues = { missedPerDay: 8, ticket: 250, conversion: 60, days: 30 }
+  const [values, setValues] = useState(initial)
+  const recovered = values.missedPerDay * values.days * (values.conversion / 100) * values.ticket
+  const net = recovered - fee
+
+  return (
+    <Card className="rounded-2xl border-border">
+      <CardContent className="space-y-6 p-5 sm:p-6">
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="text-base font-semibold">Calculadora para el prospecto</h2>
+          <Button variant="ghost" size="sm" className="h-11 rounded-xl" onClick={() => setValues(initial)}>
+            <RotateCcw className="h-4 w-4" />Restablecer
+          </Button>
+        </div>
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          {SAVINGS_FIELDS.map((field) => (
+            <div key={field.key} className="space-y-1.5">
+              <Label htmlFor={`sav-${field.key}`} className="text-xs text-muted-foreground">{field.label}</Label>
+              <Input
+                id={`sav-${field.key}`}
+                type="number"
+                inputMode="decimal"
+                min="0"
+                step={field.step}
+                value={values[field.key]}
+                onChange={(event) => setValues({ ...values, [field.key]: Number(event.target.value) || 0 })}
+                className="h-11 rounded-xl tabular-nums"
+              />
+            </div>
+          ))}
+        </div>
+        <div className="grid gap-3 sm:grid-cols-3">
+          {[
+            { label: "Ventas que recupera al mes", value: mxn.format(recovered) },
+            { label: "Cuota estimada", value: mxn.format(fee) },
+            { label: "Le queda", value: mxn.format(net), tone: marginTone(net) },
+          ].map((item) => (
+            <div key={item.label} className="rounded-xl bg-muted/60 p-4">
+              <p className="text-xs text-muted-foreground">{item.label}</p>
+              <p className={cn("mt-1 text-xl font-semibold tabular-nums", item.tone)}>{item.value}</p>
+            </div>
+          ))}
+        </div>
+        {fee > 0 && recovered > 0 ? (
+          <p className="text-sm text-muted-foreground tabular-nums">Por cada peso de cuota recupera {mxn.format(recovered / fee)}.</p>
+        ) : null}
+      </CardContent>
+    </Card>
+  )
+}

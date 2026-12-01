@@ -18,6 +18,7 @@ from app.services.voice_runtime import (
     build_business_voice_context,
     build_gemini_system_prompt,
 )
+from app.utils import rate_limit
 from app.utils.auth import require_business
 from app.utils.responses import error, success
 
@@ -47,6 +48,9 @@ def get_voice_runtime():
 @bp.post("/preview")
 @require_business("manager")
 def preview_voice():
+    # Each preview is a paid Gemini TTS call.
+    if rate_limit.hit("voice_preview", str(g.current_business.id), window_seconds=3600, max_hits=30):
+        return error("Ya escuchaste muchas voces. Intenta de nuevo en una hora.", 429)
     data = request.get_json(silent=True) or {}
     voice_name = str(data.get("voice_name") or "").strip()
     if voice_name not in GEMINI_VOICE_NAMES:

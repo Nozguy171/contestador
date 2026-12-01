@@ -1,5 +1,4 @@
 import type { Metadata } from 'next'
-import { Analytics } from '@vercel/analytics/next'
 import { ThemeProvider } from '@/components/theme-provider'
 import { Toaster } from '@/components/ui/sonner'
 import { Geist } from 'next/font/google'
@@ -8,9 +7,8 @@ import './globals.css'
 const geist = Geist({ subsets: ['latin'], variable: '--font-geist' })
 
 export const metadata: Metadata = {
-  title: "VoiceOrder AI - Panel de pedidos por llamada",
-  description: "Sistema de pedidos telefónicos con IA para restaurantes y negocios de comida",
-  generator: 'v0.app',
+  title: "Contestador",
+  description: "Pedidos por teléfono para tu restaurante",
   icons: {
     icon: [
       {
@@ -41,7 +39,6 @@ export default function RootLayout({
         <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
           {children}
           <Toaster richColors closeButton position="top-right" />
-          {process.env.NODE_ENV === 'production' && <Analytics />}
         </ThemeProvider>
       </body>
     </html>

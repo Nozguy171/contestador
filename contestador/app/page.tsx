@@ -21,6 +21,7 @@ import {
   ShoppingCart,
 } from "lucide-react"
 import { listCalls, listOrders } from "@/lib/api"
+import { NewOrderAlert } from "@/components/orders/new-order-alert"
 import type { CallLog, Order } from "@/lib/types"
 import {
   BarChart,
@@ -188,6 +189,8 @@ export default function DashboardPage() {
             Resumen de pedidos, cocina y actividad de llamadas.
           </p>
         </div>
+
+        <NewOrderAlert orders={orders} />
 
         {errorMessage ? (
           <Card className="border-destructive/25 bg-destructive/10">

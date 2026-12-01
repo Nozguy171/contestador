@@ -1,4 +1,4 @@
-from datetime import time
+from datetime import datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from flask import Blueprint, g, request
@@ -18,6 +18,7 @@ from app.models import (
     GeoSettlement,
 )
 from app.models.enums import BusinessRole
+from app.models.order import APP_ORDER_SOURCES
 from app.services.promotions import (
     PromotionValidationError,
     serialize_promotion,
@@ -113,6 +114,8 @@ def list_businesses():
 @require_auth
 def create_business():
     data = request.get_json(silent=True) or {}
+    # The phone number is assigned only from the platform admin (it costs money and routes calls).
+    data.pop("twilio_phone_number", None)
     name = (data.get("name") or "").strip()
     if not name:
         return error("name is required", 400)
@@ -165,6 +168,8 @@ def get_current_business():
 @require_business("manager")
 def update_current_business():
     data = request.get_json(silent=True) or {}
+    # The phone number is assigned only from the platform admin.
+    data.pop("twilio_phone_number", None)
     business = g.current_business
 
     try:
@@ -264,6 +269,7 @@ def upsert_settings():
         "timezone",
         "voice_address_mode",
         "voice_menu_v2_enabled",
+        "channel_commissions",
     ]:
         if field in data:
             if field == "voice_name" and data[field] not in GEMINI_VOICE_NAMES:
@@ -280,6 +286,11 @@ def upsert_settings():
                 or not set(data[field]) <= {"cash", "card", "online"}
             ):
                 return error("Los métodos de pago a domicilio no son válidos.", 400)
+            if field == "channel_commissions":
+                try:
+                    data[field] = _channel_commissions(data[field])
+                except ValueError as exc:
+                    return error(str(exc), 400)
             if field == "timezone":
                 try:
                     ZoneInfo(str(data[field]))
@@ -289,6 +300,70 @@ def upsert_settings():
 
     db.session.commit()
     return success(settings.to_dict(), "Settings updated")
+
+
+def _channel_commissions(raw):
+    if raw in (None, {}):
+        return None
+    if not isinstance(raw, dict) or not set(raw) <= set(APP_ORDER_SOURCES):
+        raise ValueError("Las comisiones solo aplican a DiDi, Rappi y Uber.")
+    clean = {}
+    for channel, value in raw.items():
+        if value in (None, ""):
+            continue
+        try:
+            pct = float(value)
+        except (TypeError, ValueError):
+            raise ValueError("La comisión debe ser un número.") from None
+        if not 0 <= pct <= 100:
+            raise ValueError("La comisión debe estar entre 0 y 100.")
+        clean[channel] = pct
+    return clean or None
+
+
+def _busy_payload(settings):
+    from app.services.orders import busy_status
+
+    return busy_status(settings)
+
+
+@bp.get("/current/busy")
+@require_business()
+def get_busy():
+    return success(_busy_payload(g.current_business.settings))
+
+
+@bp.post("/current/busy")
+@require_business("agent")
+def set_busy():
+    """Kitchen "Saturado N min": every estimate gets N extra minutes for the next `for_minutes`."""
+    data = request.get_json(silent=True) or {}
+    try:
+        extra = int(data.get("extra_minutes"))
+        duration = int(data.get("for_minutes") or 60)
+    except (TypeError, ValueError):
+        return error("Indica cuántos minutos más de espera.", 400)
+    if not 5 <= extra <= 180 or not 5 <= duration <= 480:
+        return error("Usa entre 5 y 180 minutos de espera extra.", 400)
+    settings = g.current_business.settings
+    if not settings:
+        settings = BusinessSetting(business_id=g.current_business.id)
+        db.session.add(settings)
+    settings.busy_extra_minutes = extra
+    settings.busy_until = datetime.now(timezone.utc) + timedelta(minutes=duration)
+    db.session.commit()
+    return success(_busy_payload(settings), "Cocina saturada.")
+
+
+@bp.delete("/current/busy")
+@require_business("agent")
+def clear_busy():
+    settings = g.current_business.settings
+    if settings:
+        settings.busy_until = None
+        settings.busy_extra_minutes = None
+        db.session.commit()
+    return success(_busy_payload(settings), "Cocina normal.")
 
 
 @bp.get("/current/address-catalogs")

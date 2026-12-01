@@ -4,6 +4,9 @@ from app.extensions import db
 from app.models.base import SerializerMixin, TimestampMixin
 from app.models.enums import ChangedByType, OrderStatus, OrderType, PaymentMethod
 
+APP_ORDER_SOURCES = ("didi", "rappi", "uber")
+ORDER_SOURCES = ("voice", "pos", "kiosk", *APP_ORDER_SOURCES)
+
 
 class Order(TimestampMixin, SerializerMixin, db.Model):
     __tablename__ = "orders"
@@ -47,7 +50,12 @@ class Order(TimestampMixin, SerializerMixin, db.Model):
     cash_change_for = db.Column(db.Numeric(10, 2), nullable=True)
     ai_call_summary = db.Column(db.Text, nullable=True)
     transcript_preview = db.Column(db.Text, nullable=True)
+    # voice, pos, kiosk or a delivery app (ORDER_SOURCES).
     source = db.Column(db.String(16), nullable=False, default="voice", server_default="voice")
+    # Minutes until ready promised when the order was taken (prep time + kitchen load).
+    estimated_minutes = db.Column(db.Integer, nullable=True)
+    driver_name = db.Column(db.String(120), nullable=True)
+    driver_phone = db.Column(db.String(32), nullable=True)
 
     business = db.relationship("Business", back_populates="orders")
     customer = db.relationship("Customer", back_populates="orders")
@@ -72,6 +80,8 @@ class OrderItem(db.Model, SerializerMixin):
     price = db.Column(db.Numeric(10, 2), nullable=False)
     notes = db.Column(db.Text, nullable=True)
     line_total = db.Column(db.Numeric(10, 2), nullable=False)
+    # The bot offered this product as a suggestion and the customer took it.
+    is_upsell = db.Column(db.Boolean, nullable=False, default=False, server_default=db.false())
 
     order = db.relationship("Order", back_populates="items")
     modifiers = db.relationship("OrderItemModifier", back_populates="order_item", cascade="all, delete-orphan")

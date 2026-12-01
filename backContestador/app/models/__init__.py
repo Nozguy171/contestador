@@ -1,5 +1,6 @@
 from app.models.base import JSON_VARIANT, SerializerMixin, TimestampMixin
 from app.models.bot import BotConfig
+from app.models.billing import AdminAccessLog, BusinessInvoice, ExchangeRate
 from app.models.address import GeoCatalogVersion, GeoLocality, GeoSettlement, GeoStreet
 from app.models.business import (
     Business,
@@ -53,4 +54,7 @@ __all__ = [
     "CallLogToolCall",
     "CallLogTranscriptEvent",
     "Customer",
+    "BusinessInvoice",
+    "ExchangeRate",
+    "AdminAccessLog",
 ]

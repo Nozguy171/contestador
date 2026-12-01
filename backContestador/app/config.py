@@ -8,12 +8,27 @@ class Config:
         "postgresql+psycopg://voice_user:voice_password@db:5432/voice_orders",
     )
     SQLALCHEMY_TRACK_MODIFICATIONS = False
+    # One gevent worker serves every call; bound the pool and kill runaway queries.
+    SQLALCHEMY_ENGINE_OPTIONS = (
+        {
+            "pool_size": int(os.getenv("DB_POOL_SIZE", "10")),
+            "max_overflow": int(os.getenv("DB_MAX_OVERFLOW", "10")),
+            "pool_timeout": 10,
+            "pool_recycle": 1800,
+            "pool_pre_ping": True,
+            "connect_args": {
+                "connect_timeout": 5,
+                "options": f"-c statement_timeout={int(os.getenv('DB_STATEMENT_TIMEOUT_MS', '30000'))}",
+            },
+        }
+        if SQLALCHEMY_DATABASE_URI.startswith("postgresql")
+        else {}
+    )
     MAX_CONTENT_LENGTH = 6 * 1024 * 1024
     JWT_SECRET_KEY = os.getenv("JWT_SECRET_KEY", "change-me-jwt")
     JWT_ACCESS_TOKEN_EXPIRES = 60 * 60 * 12
     CORS_ORIGINS = [origin.strip() for origin in os.getenv("CORS_ORIGINS", "*").split(",") if origin.strip()]
-    APP_PORT = int(os.getenv("APP_PORT", "18763"))
-    REGISTER_OPEN = os.getenv("REGISTER_OPEN", "true").lower() == "true"
+    REGISTER_OPEN = os.getenv("REGISTER_OPEN", "false").lower() == "true"
     PUBLIC_BASE_URL = os.getenv("PUBLIC_BASE_URL", "http://localhost:18763").rstrip("/")
     # Where the web app lives (set-password links). Falls back to PUBLIC_BASE_URL.
     FRONTEND_BASE_URL = os.getenv("FRONTEND_BASE_URL", "").rstrip("/")
@@ -21,6 +36,9 @@ class Config:
     TWILIO_AUTH_TOKEN = os.getenv("TWILIO_AUTH_TOKEN", "")
     TWILIO_VALIDATE_SIGNATURE = os.getenv("TWILIO_VALIDATE_SIGNATURE", "false").lower() == "true"
     TWILIO_STATUS_CALLBACK_URL = os.getenv("TWILIO_STATUS_CALLBACK_URL", "")
+    TWILIO_HTTP_TIMEOUT_SECONDS = float(os.getenv("TWILIO_HTTP_TIMEOUT_SECONDS", "10"))
+    # A business blocked for payment still gets its calls: they go to its human number instead of the bot.
+    BLOCKED_BUSINESS_TRANSFER = os.getenv("BLOCKED_BUSINESS_TRANSFER", "true").lower() == "true"
     GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
     GEMINI_MODEL = os.getenv("GEMINI_MODEL", os.getenv("VOICE_LIVE_MODEL", "gemini-3.8-live"))
     VOICE_LIVE_MODEL = os.getenv("VOICE_LIVE_MODEL", GEMINI_MODEL)
@@ -35,6 +53,14 @@ class Config:
     BILLING_BASE_MXN = float(os.getenv("BILLING_BASE_MXN", "500"))
     BILLING_MARKUP = float(os.getenv("BILLING_MARKUP", "1.5"))
     BILLING_USD_MXN = float(os.getenv("BILLING_USD_MXN", "18.5"))
+    # Platform billing and operations (admin front).
+    TWILIO_NUMBER_MONTHLY_USD = float(os.getenv("TWILIO_NUMBER_MONTHLY_USD", "1.15"))
+    BANXICO_TOKEN = os.getenv("BANXICO_TOKEN", "")
+    BILLING_DUNNING_DAYS = int(os.getenv("BILLING_DUNNING_DAYS", "10"))
+    DEMO_TWILIO_NUMBER = os.getenv("DEMO_TWILIO_NUMBER", "")
+    GEMINI_TEXT_MODEL = os.getenv("GEMINI_TEXT_MODEL", "gemini-flash-latest")
+    APP_COMMISSION_PCT = float(os.getenv("APP_COMMISSION_PCT", "30"))
+    ALERT_SAME_NUMBER_PER_DAY = int(os.getenv("ALERT_SAME_NUMBER_PER_DAY", "8"))
     # Twilio inbound + Media Streams + Gemini Live audio, rough USD per call minute for projections.
     VOICE_EST_COST_PER_MIN_USD = float(os.getenv("VOICE_EST_COST_PER_MIN_USD", "0.035"))
     PLATFORM_ADMIN_EMAILS = [item.strip().lower() for item in os.getenv("PLATFORM_ADMIN_EMAILS", "").split(",") if item.strip()]
@@ -53,6 +79,11 @@ class Config:
     VOICE_SILENCE_DURATION_MS = int(os.getenv("VOICE_SILENCE_DURATION_MS", "700"))
     VOICE_TRANSCRIPT_EVENTS_V2 = os.getenv("VOICE_TRANSCRIPT_EVENTS_V2", "false").lower() == "true"
     VOICE_AUDIO_DIAGNOSTICS = os.getenv("VOICE_AUDIO_DIAGNOSTICS", "true").lower() == "true"
+    VOICE_CONTEXT_TRIGGER_TOKENS = int(os.getenv("VOICE_CONTEXT_TRIGGER_TOKENS", "10000"))
+    VOICE_CONTEXT_TARGET_TOKENS = int(os.getenv("VOICE_CONTEXT_TARGET_TOKENS", "6000"))
+    GEMINI_CONNECT_RETRIES = int(os.getenv("GEMINI_CONNECT_RETRIES", "2"))
+    # Calls still "connecting"/"active" after this long lost their bridge (deploy, crash).
+    VOICE_STALE_CALL_MINUTES = int(os.getenv("VOICE_STALE_CALL_MINUTES", "15"))
     UPLOAD_FOLDER = os.getenv(
         "UPLOAD_FOLDER",
         os.path.join(os.path.dirname(os.path.dirname(__file__)), "uploads"),
@@ -70,6 +101,7 @@ class ProductionConfig(Config):
 class TestingConfig(Config):
     TESTING = True
     SQLALCHEMY_DATABASE_URI = "sqlite:///:memory:"
+    SQLALCHEMY_ENGINE_OPTIONS = {}
     JWT_SECRET_KEY = "testing-jwt-key-with-at-least-32-bytes"
     TWILIO_VALIDATE_SIGNATURE = False
     PUBLIC_BASE_URL = "https://voice.example.test"

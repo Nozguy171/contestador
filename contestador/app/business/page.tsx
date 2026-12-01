@@ -34,20 +34,17 @@ import {
   getBusinessSettings,
   getCurrentBusiness,
   listBusinessHours,
-  listAddressCatalogLocalities,
-  listAddressCatalogs,
   listAddressCatalogSettlements,
   listDeliveryZones,
   listFaqs,
   listPolicies,
   replaceBusinessHours,
   updateBusinessSettings,
-  updateBusinessLocation,
   updateDeliveryZone,
   updateCurrentBusiness,
   updateFaq,
 } from "@/lib/api"
-import type { AddressCatalogVersion, AddressLocality, AddressSettlement, DeliveryZone } from "@/lib/api"
+import type { AddressSettlement, DeliveryZone } from "@/lib/api"
 import type { FAQ } from "@/lib/types"
 import {
   Building2,
@@ -84,10 +81,11 @@ type HourForm = {
 
 type DeliveryZoneForm = DeliveryZone
 
+// Sin horario guardado los campos quedan vacíos para que el dueño ponga el suyo.
 const defaultHours: HourForm[] = dayLabels.map((_, index) => ({
   day_of_week: index,
-  open_time: "09:00",
-  close_time: "18:00",
+  open_time: "",
+  close_time: "",
   is_closed: false,
 }))
 
@@ -108,13 +106,10 @@ export default function BusinessPage() {
     deliveryFee: 0,
   })
   const [deliveryZones, setDeliveryZones] = useState<DeliveryZoneForm[]>([])
-  const [addressCatalogs, setAddressCatalogs] = useState<AddressCatalogVersion[]>([])
-  const [addressLocalities, setAddressLocalities] = useState<AddressLocality[]>([])
   const [addressSettlements, setAddressSettlements] = useState<AddressSettlement[]>([])
+  // Catálogo de colonias y localidad los configura el administrador; aquí solo se leen para las zonas.
   const [geoCatalogVersionId, setGeoCatalogVersionId] = useState("")
   const [localityCode, setLocalityCode] = useState("")
-  const [voiceAddressMode, setVoiceAddressMode] = useState<"off" | "shadow" | "candidate" | "enforce">("off")
-  const [voiceMenuV2Enabled, setVoiceMenuV2Enabled] = useState(false)
   const [policies, setPolicies] = useState<Array<{ id: number; text: string }>>([])
   const [faqs, setFaqs] = useState<FAQ[]>([])
   const [faqDialogOpen, setFaqDialogOpen] = useState(false)
@@ -143,7 +138,6 @@ export default function BusinessPage() {
           zones,
           backendPolicies,
           backendFaqs,
-          catalogs,
         ] = await Promise.all([
           getCurrentBusiness(),
           getBusinessSettings(),
@@ -151,7 +145,6 @@ export default function BusinessPage() {
           listDeliveryZones(),
           listPolicies(),
           listFaqs(),
-          listAddressCatalogs(),
         ])
 
         setBusinessInfo({
@@ -175,8 +168,8 @@ export default function BusinessPage() {
             const hour = backendHours.find((item) => item.day_of_week === index)
             return {
               day_of_week: index,
-              open_time: hour?.open_time?.slice(0, 5) ?? "09:00",
-              close_time: hour?.close_time?.slice(0, 5) ?? "18:00",
+              open_time: hour?.open_time?.slice(0, 5) ?? "",
+              close_time: hour?.close_time?.slice(0, 5) ?? "",
               is_closed: hour?.is_closed ?? false,
             }
           })
@@ -187,11 +180,8 @@ export default function BusinessPage() {
           settlement_names: zone.settlement_names ?? [],
           settlement_keys: zone.settlement_keys ?? [],
         })))
-        setAddressCatalogs(catalogs)
         setGeoCatalogVersionId(business.geo_catalog_version_id ? String(business.geo_catalog_version_id) : "")
         setLocalityCode(business.locality_code ?? "")
-        setVoiceAddressMode(settings.voice_address_mode ?? "off")
-        setVoiceMenuV2Enabled(settings.voice_menu_v2_enabled ?? false)
         setPolicies(backendPolicies)
         setFaqs(
           backendFaqs.map((faq) => ({
@@ -212,20 +202,6 @@ export default function BusinessPage() {
 
     void loadBusinessData()
   }, [])
-
-  useEffect(() => {
-    let active = true
-    if (!geoCatalogVersionId) {
-      setAddressLocalities([])
-      return
-    }
-    void listAddressCatalogLocalities(geoCatalogVersionId)
-      .then((items) => { if (active) setAddressLocalities(items) })
-      .catch((error: unknown) => {
-        if (active) setErrorMessage(error instanceof Error ? error.message : "No se pudieron cargar las localidades.")
-      })
-    return () => { active = false }
-  }, [geoCatalogVersionId])
 
   useEffect(() => {
     let active = true
@@ -253,8 +229,6 @@ export default function BusinessPage() {
         name: businessInfo.name,
         address: businessInfo.address,
         phone: businessInfo.phone,
-        twilio_phone_number: businessInfo.twilioPhoneNumber,
-        human_transfer_number: businessInfo.humanTransferNumber,
         email: businessInfo.email,
         estimated_delivery_time: businessInfo.estimatedDeliveryTime,
       })
@@ -265,6 +239,10 @@ export default function BusinessPage() {
   }
 
   const handleSaveHours = async () => {
+    if (hours.some((hour) => !hour.is_closed && (!hour.open_time || !hour.close_time))) {
+      setErrorMessage("Pon la hora de apertura y cierre de cada día, o márcalo como cerrado.")
+      return
+    }
     try {
       await replaceBusinessHours(
         hours.map((hour) => ({
@@ -308,22 +286,6 @@ export default function BusinessPage() {
       setNewDeliveryZone("")
     } catch (error) {
       setErrorMessage(error instanceof Error ? error.message : "No se pudo agregar la zona de entrega.")
-    }
-  }
-
-  const handleSaveVoiceAddressSettings = async () => {
-    try {
-      await updateBusinessLocation({
-        geo_catalog_version_id: geoCatalogVersionId ? Number(geoCatalogVersionId) : null,
-        locality_code: localityCode || null,
-      })
-      await updateBusinessSettings({
-        voice_address_mode: voiceAddressMode,
-        voice_menu_v2_enabled: voiceMenuV2Enabled,
-      })
-      showSuccess("Configuración de voz y domicilio actualizada.")
-    } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : "No se pudo guardar la configuración de voz.")
     }
   }
 
@@ -641,7 +603,7 @@ export default function BusinessPage() {
                         <div className="flex items-center justify-between gap-2">
                           <div>
                             <p className="text-sm font-medium">{zone.name}</p>
-                            <p className="text-xs text-muted-foreground">Asentamientos del catálogo que cubre esta zona</p>
+                            <p className="text-xs text-muted-foreground">Colonias que cubre esta zona</p>
                           </div>
                           <Button
                             variant="ghost"
@@ -679,7 +641,7 @@ export default function BusinessPage() {
                             ))}
                           </select>
                         ) : (
-                          <p className="text-xs text-muted-foreground">Selecciona y guarda primero el catálogo y la localidad en la configuración de voz.</p>
+                          <p className="text-xs text-muted-foreground">Las colonias aparecen cuando soporte active tu ciudad.</p>
                         )}
                         <div className="flex justify-end">
                           <Button variant="outline" onClick={() => void handleSaveZoneCoverage(zone)}>Guardar cobertura</Button>
@@ -703,89 +665,6 @@ export default function BusinessPage() {
                   <Button className="w-full rounded-xl" onClick={() => void handleSaveDeliverySettings()}>
                     <Save className="mr-2 h-4 w-4" />
                     Guardar opciones de entrega
-                  </Button>
-                </CardContent>
-              </Card>
-
-              <Card className="border-border shadow-sm">
-                <CardHeader className="pb-4">
-                  <div className="flex items-center gap-3">
-                    <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-info/10">
-                      <MessageCircle className="h-5 w-5 text-info" />
-                    </div>
-                    <div>
-                      <CardTitle className="text-base">Reconocimiento de voz y domicilios</CardTitle>
-                      <CardDescription className="text-xs">Prueba primero las sugerencias antes de exigir una colonia reconocida.</CardDescription>
-                    </div>
-                  </div>
-                </CardHeader>
-                <CardContent className="space-y-4">
-                  <div className="space-y-2">
-                    <Label htmlFor="geoCatalog">Catálogo geográfico</Label>
-                    <select
-                      id="geoCatalog"
-                      className="h-10 w-full rounded-xl border border-input bg-background px-3 text-sm"
-                      value={geoCatalogVersionId}
-                      onChange={(event) => {
-                        setGeoCatalogVersionId(event.target.value)
-                        setLocalityCode("")
-                      }}
-                    >
-                      <option value="">Sin catálogo seleccionado</option>
-                      {addressCatalogs.map((catalog) => (
-                        <option key={catalog.id} value={catalog.id}>
-                          {catalog.entity_name ?? catalog.entity_code} · {catalog.municipality_name ?? catalog.municipality_code} · {catalog.edition}
-                        </option>
-                      ))}
-                    </select>
-                    {addressCatalogs.length === 0 ? (
-                      <p className="text-xs text-muted-foreground">Aún no hay catálogos importados; consulta la guía de operación para cargar INEGI.</p>
-                    ) : null}
-                  </div>
-
-                  <div className="space-y-2">
-                    <Label htmlFor="businessLocality">Localidad del negocio</Label>
-                    <select
-                      id="businessLocality"
-                      className="h-10 w-full rounded-xl border border-input bg-background px-3 text-sm"
-                      value={localityCode}
-                      disabled={!geoCatalogVersionId || addressLocalities.length === 0}
-                      onChange={(event) => setLocalityCode(event.target.value)}
-                    >
-                      <option value="">Selecciona localidad</option>
-                      {addressLocalities.map((locality) => (
-                        <option key={locality.code} value={locality.code}>{locality.name}</option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div className="space-y-2">
-                    <Label htmlFor="voiceAddressMode">Validación de domicilio en llamadas</Label>
-                    <select
-                      id="voiceAddressMode"
-                      className="h-10 w-full rounded-xl border border-input bg-background px-3 text-sm"
-                      value={voiceAddressMode}
-                      onChange={(event) => setVoiceAddressMode(event.target.value as typeof voiceAddressMode)}
-                    >
-                      <option value="off">Apagada (comportamiento actual)</option>
-                      <option value="shadow">Sombra (mide sugerencias, no cambia el pedido)</option>
-                      <option value="candidate">Sugerencias con confirmación del cliente</option>
-                      <option value="enforce">Exigir colonia reconocida y cubierta</option>
-                    </select>
-                  </div>
-
-                  <div className="flex items-center justify-between gap-4 rounded-xl border border-border p-4">
-                    <div>
-                      <p className="text-sm font-medium">Menú conversacional paginado</p>
-                      <p className="text-xs text-muted-foreground">Permite explorar categorías y páginas sin cortar el menú a 12 productos.</p>
-                    </div>
-                    <Switch checked={voiceMenuV2Enabled} onCheckedChange={setVoiceMenuV2Enabled} />
-                  </div>
-                  <p className="text-xs text-muted-foreground">
-                    Para usar “Exigir”, guarda primero catálogo y localidad, después asigna asentamientos del catálogo a tus zonas.
-                  </p>
-                  <Button className="w-full rounded-xl" onClick={() => void handleSaveVoiceAddressSettings()}>
-                    <Save className="mr-2 h-4 w-4" /> Guardar configuración de voz
                   </Button>
                 </CardContent>
               </Card>

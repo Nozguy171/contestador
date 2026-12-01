@@ -10,7 +10,7 @@ import { Separator } from "@/components/ui/separator"
 import { Switch } from "@/components/ui/switch"
 import { getBusinessSettings, updateBusinessSettings } from "@/lib/api"
 import { cn } from "@/lib/utils"
-import { CreditCard, DollarSign, Save, ShieldCheck, Truck } from "lucide-react"
+import { CreditCard, DollarSign, Save, Truck } from "lucide-react"
 
 export default function RulesPage() {
   const [delivery, setDelivery] = useState({
@@ -102,7 +102,7 @@ export default function RulesPage() {
     <DashboardLayout>
       <div className="space-y-6">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-          <div><h1 className="text-2xl font-semibold tracking-tight">Venta y entrega</h1><p className="text-sm text-muted-foreground">Reglas simples que el backend aplica igual en llamadas y POS.</p></div>
+          <div><h1 className="text-2xl font-semibold tracking-tight">Venta y entrega</h1><p className="text-sm text-muted-foreground">Se aplican igual en llamadas y punto de venta.</p></div>
           <Button className="rounded-xl" disabled={isLoading || isSaving} onClick={() => void save()}><Save className="mr-2 h-4 w-4" />{isSaving ? "Guardando..." : "Guardar"}</Button>
         </div>
 
@@ -145,7 +145,7 @@ export default function RulesPage() {
               </CardContent>
             </Card>
 
-            <Card className="border-info/25 bg-info/5 lg:col-span-2"><CardContent className="flex items-start gap-3 py-4"><ShieldCheck className="mt-0.5 h-5 w-5 text-info" /><div><p className="text-sm font-semibold">Estas reglas sí son autoritativas</p><p className="text-xs text-muted-foreground">El backend vuelve a calcular precios, mínimos, envío y pagos antes de guardar. Se retiró de esta pantalla el JSON técnico que no se aplicaba de forma confiable.</p></div></CardContent></Card>
+            
           </div>
         )}
       </div>
