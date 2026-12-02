@@ -21,7 +21,9 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
 import {
+  applyAdminMenuImport,
   applyAdminTemplate,
+  previewAdminMenuImport,
   getAdminAdvancedBot,
   listAdminCatalogLocalities,
   saveAdminAdvancedBot,
@@ -43,7 +45,7 @@ import {
 import { cn } from "@/lib/utils"
 import { monthLabel, mxn } from "./admin-layout"
 import { PayInvoiceDialog } from "./pay-invoice-dialog"
-import { MenuImportDialog } from "./menu-import-dialog"
+import { MenuImportDialog } from "@/components/menu/menu-import-dialog"
 
 function errorMessage(reason: unknown) {
   return reason instanceof Error ? reason.message : "No se pudo completar la operación."
@@ -306,7 +308,13 @@ export function MenuSetupSection({ business, onChanged }: { business: AdminBusin
           Importar menú desde foto o PDF
         </Button>
       </div>
-      <MenuImportDialog businessId={business.id} open={importing} onClose={() => setImporting(false)} onCreated={() => { setImporting(false); onChanged() }} />
+      <MenuImportDialog
+        open={importing}
+        onClose={() => setImporting(false)}
+        onCreated={() => { setImporting(false); onChanged() }}
+        preview={(files) => previewAdminMenuImport(business.id, files)}
+        apply={(menu) => applyAdminMenuImport(business.id, menu)}
+      />
     </OpsSection>
   )
 }

@@ -245,18 +245,47 @@ class ContentTests(DbCase):
             apply_template(self.business, "pizzeria")
 
     def test_menu_import_preview_and_apply(self):
-        raw = {"categories": [{"name": "Tacos", "products": [{"name": "Pastor", "price": "$25", "modifiers": [{"group": "Tortilla", "name": "Harina", "price": 5}]}, {"name": ""}]}]}
-        with patch.object(gemini_text, "generate_json", return_value=raw):
+        raw = {"categories": [{"name": "Tacos", "products": [
+            {"name": "Pastor", "price": "$25", "aliases": ["taco de pastor", "Pastor", ""], "modifiers": [{"group": "Tortilla", "name": "Harina", "price": 5}]},
+            {"name": ""}]}]}
+        with patch.object(gemini_text, "generate_json", return_value=raw) as gen:
             response = self.client.post(
                 f"/api/v1/admin/businesses/{self.business.id}/menu-import",
-                data={"file": (io.BytesIO(b"img"), "menu.png", "image/png")},
+                data={"files": [(io.BytesIO(b"img1"), "frente.png", "image/png"), (io.BytesIO(b"img2"), "atras.png", "image/png")]},
                 headers=self._headers(self.admin),
             )
+        self.assertEqual(len(gen.call_args[0][0]), 3)  # las dos fotos y el prompt en una sola petición
         menu = response.get_json()["data"]
-        self.assertEqual(menu["categories"][0]["products"], [{"name": "Pastor", "description": "", "price": 25.0, "modifiers": [{"group": "Tortilla", "name": "Harina", "price": 5.0}]}])
+        self.assertEqual(menu["categories"][0]["products"], [{"name": "Pastor", "description": "", "price": 25.0, "aliases": ["taco de pastor"], "exists": False,
+                                                              "modifiers": [{"group": "Tortilla", "name": "Harina", "price": 5.0}]}])
         response = self.client.post(f"/api/v1/admin/businesses/{self.business.id}/menu-import/apply", json=menu, headers=self._headers(self.admin))
-        self.assertEqual(response.get_json()["data"], {"categories": 1, "products": 1})
-        self.assertEqual(Category.query.filter_by(business_id=self.business.id).count(), 1)
+        self.assertEqual(response.get_json()["data"], {"categories": 1, "products": 1, "skipped": 0})
+        self.assertEqual(Product.query.filter_by(business_id=self.business.id).one().aliases, ["taco de pastor"])
+        # importar otra vez no duplica: el producto ya existe (por nombre o alias)
+        again = {"categories": [{"name": "Tacos", "products": [{"name": "taco de PASTOR", "price": 25}, {"name": "Suadero", "price": 25}, {"name": "Suadero", "price": 25}]}]}
+        response = self.client.post(f"/api/v1/admin/businesses/{self.business.id}/menu-import/apply", json=again, headers=self._headers(self.admin))
+        self.assertEqual(response.get_json()["data"], {"categories": 0, "products": 1, "skipped": 2})
+        self.assertEqual([c.name for c in Category.query.filter_by(business_id=self.business.id)], ["Tacos"])
+
+    def test_owner_menu_import(self):
+        from app.utils import rate_limit
+
+        rate_limit.reset("menu_import", str(self.business.id))
+        raw = {"categories": [{"name": "Bebidas", "products": [{"name": "Horchata", "price": 30}]}]}
+        url = "/api/v1/menu/import"
+        headers = self._headers(self.owner, self.business.id)
+        files = lambda: {"files": [(io.BytesIO(b"img"), "menu.jpg", "image/jpeg")]}
+        with patch.object(gemini_text, "generate_json", return_value=raw):
+            menu = self.client.post(url, data=files(), headers=headers).get_json()["data"]
+            self.assertEqual(menu["categories"][0]["products"][0]["name"], "Horchata")
+            bad = self.client.post(url, data={"files": [(io.BytesIO(b"x"), "a.gif", "image/gif")]}, headers=headers)
+            self.assertEqual(bad.status_code, 400)
+            created = self.client.post(url + "/apply", json=menu, headers=headers).get_json()["data"]
+            self.assertEqual(created["products"], 1)
+            for _ in range(20):
+                last = self.client.post(url, data=files(), headers=headers)
+        self.assertEqual(last.status_code, 429)
+        rate_limit.reset("menu_import", str(self.business.id))
 
     def test_prompt_edit(self):
         response = self.client.put(

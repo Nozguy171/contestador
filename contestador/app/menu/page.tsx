@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react"
 import { toast } from "sonner"
 import { DashboardLayout } from "@/components/dashboard/dashboard-layout"
 import { ProductFormDialog } from "@/components/menu/product-form-dialog"
+import { MenuImportDialog } from "@/components/menu/menu-import-dialog"
 import { Card, CardContent } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -39,6 +40,8 @@ import {
   listInventory,
   listProducts,
   updateProduct,
+  applyMenuImport,
+  previewMenuImport,
 } from "@/lib/api"
 import type { Product, Category, InventoryItem } from "@/lib/types"
 import {
@@ -49,6 +52,7 @@ import {
   Trash2,
   UtensilsCrossed,
   AlertCircle,
+  Camera,
 } from "lucide-react"
 
 export default function MenuPage() {
@@ -60,6 +64,7 @@ export default function MenuPage() {
   const [formOpen, setFormOpen] = useState(false)
   const [editingProduct, setEditingProduct] = useState<Product | null>(null)
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false)
+  const [importing, setImporting] = useState(false)
   const [productToDelete, setProductToDelete] = useState<Product | null>(null)
   const [isLoading, setIsLoading] = useState(true)
   const [errorMessage, setErrorMessage] = useState("")
@@ -189,17 +194,34 @@ export default function MenuPage() {
               Administra tus productos, categorías y disponibilidad.
             </p>
           </div>
-          <Button
-            className="rounded-xl"
-            onClick={() => {
-              setEditingProduct(null)
-              setFormOpen(true)
-            }}
-          >
-            <Plus className="mr-2 h-4 w-4" />
-            Agregar producto
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="outline" className="rounded-xl" onClick={() => setImporting(true)}>
+              <Camera className="mr-2 h-4 w-4" />
+              Importar desde foto
+            </Button>
+            <Button
+              className="rounded-xl"
+              onClick={() => {
+                setEditingProduct(null)
+                setFormOpen(true)
+              }}
+            >
+              <Plus className="mr-2 h-4 w-4" />
+              Agregar producto
+            </Button>
+          </div>
         </div>
+
+        <MenuImportDialog
+          open={importing}
+          onClose={() => setImporting(false)}
+          onCreated={() => {
+            setImporting(false)
+            void loadMenu()
+          }}
+          preview={previewMenuImport}
+          apply={applyMenuImport}
+        />
 
         {errorMessage ? (
           <Card className="border-destructive/25 bg-destructive/10">

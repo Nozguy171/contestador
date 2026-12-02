@@ -789,28 +789,23 @@ def release_twilio_number(business_id):
 
 # --- Menu import from photo/PDF --------------------------------------------------------------
 
-MENU_MIME_TYPES = {"image/jpeg", "image/png", "image/webp", "application/pdf"}
-
-
 @bp.post("/businesses/<int:business_id>/menu-import")
 @require_platform_admin
 def preview_menu_import(business_id):
-    from app.services.gemini_text import extract_menu
+    from app.services.gemini_text import extract_menu, mark_existing, read_menu_uploads
 
-    if not _get_business(business_id):
+    business = _get_business(business_id)
+    if not business:
         return error("Business not found", 404)
-    upload = request.files.get("file")
-    if not upload or upload.mimetype not in MENU_MIME_TYPES:
-        return error("Sube una foto (JPG, PNG, WEBP) o un PDF.", 400)
-    data = upload.read()
-    if not data:
-        return error("El archivo está vacío.", 400)
+    files, problem = read_menu_uploads(request.files.getlist("files") or request.files.getlist("file"))
+    if problem:
+        return error(problem, 400)
     try:
-        menu = extract_menu(data, upload.mimetype)
+        menu = extract_menu(files)
     except Exception as exc:
         current_app.logger.warning("Menu import failed: %s", exc)
         return error("No pudimos leer el menú. Prueba con otra foto.", 502)
-    return success(menu)
+    return success(mark_existing(business, menu))
 
 
 @bp.post("/businesses/<int:business_id>/menu-import/apply")

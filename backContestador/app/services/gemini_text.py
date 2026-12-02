@@ -2,6 +2,7 @@
 
 import json
 import threading
+import unicodedata
 from decimal import Decimal, InvalidOperation
 
 from flask import current_app
@@ -10,9 +11,16 @@ from app.extensions import db
 
 MENU_PROMPT = """Lee este menú de restaurante y devuelve SOLO JSON con esta forma:
 {"categories":[{"name":"Tacos","products":[{"name":"Taco de pastor","description":"","price":25,
+"aliases":["pastor","taquito de pastor"],
 "modifiers":[{"group":"Tortilla","name":"Harina","price":5}]}]}]}
 Precios en pesos como número, sin signo. Si un producto tiene varios tamaños con precio, usa el menor como price
-y cada tamaño como modificador del grupo "Tamaño" con la diferencia de precio. No inventes productos."""
+y cada tamaño como modificador del grupo "Tamaño" con la diferencia de precio. No inventes productos.
+Si hay varias fotos o páginas, son partes del MISMO menú: júntalas en uno solo, sin repetir productos.
+aliases: hasta 4 formas cortas en que un cliente pediría ese producto por teléfono en México
+(abreviaturas, nombre común, sin la categoría). Lista vacía si no hay ninguna obvia."""
+
+MENU_MIME_TYPES = {"image/jpeg", "image/png", "image/webp", "application/pdf"}
+MENU_MAX_FILES = 8
 
 NO_ORDER_REASONS = {
     "hung_up": "Pidió y colgó",
@@ -88,11 +96,19 @@ def normalize_menu(raw) -> dict:
                 for item in product.get("modifiers") or []
                 if isinstance(item, dict) and _text(item.get("name"), 160)
             ]
+            product_name = _text(product.get("name"), 160)
+            aliases, seen = [], {alias_key(product_name)}
+            for alias in product.get("aliases") or []:
+                alias = _text(alias, 80)
+                if alias and alias_key(alias) and alias_key(alias) not in seen and len(aliases) < 6:
+                    seen.add(alias_key(alias))
+                    aliases.append(alias)
             products.append(
                 {
-                    "name": _text(product.get("name"), 160),
+                    "name": product_name,
                     "description": _text(product.get("description"), 500),
                     "price": _price(product.get("price")),
+                    "aliases": aliases,
                     "modifiers": modifiers,
                 }
             )
@@ -101,21 +117,72 @@ def normalize_menu(raw) -> dict:
     return {"categories": categories}
 
 
-def extract_menu(data: bytes, mime_type: str) -> dict:
+def alias_key(value) -> str:
+    text = unicodedata.normalize("NFKD", str(value or "").casefold())
+    text = "".join(char for char in text if not unicodedata.combining(char))
+    return " ".join("".join(char if char.isalnum() else " " for char in text).split())
+
+
+def read_menu_uploads(files) -> tuple[list[tuple[bytes, str]] | None, str | None]:
+    """Validate the uploaded photos/PDFs of one menu. Returns (files, None) or (None, error message)."""
+    files = [item for item in files if item and item.filename]
+    if not files:
+        return None, "Sube al menos una foto o PDF del menú."
+    if len(files) > MENU_MAX_FILES:
+        return None, f"Máximo {MENU_MAX_FILES} archivos por menú."
+    out = []
+    for item in files:
+        if item.mimetype not in MENU_MIME_TYPES:
+            return None, "Solo fotos (JPG, PNG, WEBP) o PDF."
+        data = item.read()
+        if not data:
+            return None, "Uno de los archivos está vacío."
+        out.append((data, item.mimetype))
+    return out, None
+
+
+def extract_menu(files: list[tuple[bytes, str]]) -> dict:
+    """All photos/pages go in ONE request so Gemini merges them into a single menu."""
     from google.genai import types
 
-    return normalize_menu(generate_json([types.Part.from_bytes(data=data, mime_type=mime_type), MENU_PROMPT]))
+    parts = [types.Part.from_bytes(data=data, mime_type=mime) for data, mime in files]
+    return normalize_menu(generate_json([*parts, MENU_PROMPT]))
+
+
+def mark_existing(business, menu: dict) -> dict:
+    """Flag products the business already has (same name or alias), so the preview can show them and apply skips them."""
+    from app.models import Product
+
+    known = set()
+    for product in Product.query.filter_by(business_id=business.id):  # consulta fresca: la relación puede estar en caché
+        known.add(alias_key(product.name))
+        known.update(alias_key(alias) for alias in product.aliases or [])
+    for category in menu["categories"]:
+        for product in category["products"]:
+            product["exists"] = alias_key(product["name"]) in known
+    return menu
 
 
 def create_menu(business, menu: dict) -> dict:
     """Create categories, products and modifiers in one transaction. Existing categories are reused by name."""
     from app.models import Category, Product, ProductModifier
 
-    menu = normalize_menu(menu)
-    existing = {category.name.casefold(): category for category in business.categories}
-    created = {"categories": 0, "products": 0}
+    menu = mark_existing(business, normalize_menu(menu))
+    existing = {category.name.casefold(): category for category in Category.query.filter_by(business_id=business.id)}
+    created = {"categories": 0, "products": 0, "skipped": 0}
     try:
+        added = set()  # the same product twice in one import is created once
         for order, item in enumerate(menu["categories"]):
+            new = []
+            for raw in item["products"]:
+                key = alias_key(raw["name"])
+                if raw["exists"] or key in added:
+                    created["skipped"] += 1
+                    continue
+                added.add(key)
+                new.append(raw)
+            if not new:
+                continue
             category = existing.get(item["name"].casefold())
             if not category:
                 category = Category(business_id=business.id, name=item["name"], sort_order=order)
@@ -123,13 +190,14 @@ def create_menu(business, menu: dict) -> dict:
                 db.session.flush()
                 existing[item["name"].casefold()] = category
                 created["categories"] += 1
-            for raw in item["products"]:
+            for raw in new:
                 product = Product(
                     business_id=business.id,
                     category_id=category.id,
                     name=raw["name"],
                     description=raw["description"] or None,
                     price=Decimal(str(raw["price"])),
+                    aliases=raw["aliases"],
                 )
                 for position, modifier in enumerate(raw["modifiers"]):
                     product.modifiers.append(

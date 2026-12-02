@@ -1,7 +1,7 @@
 from decimal import Decimal, InvalidOperation
 import unicodedata
 
-from flask import Blueprint, g, request
+from flask import Blueprint, current_app, g, request
 from sqlalchemy.exc import IntegrityError
 
 from app.extensions import db
@@ -14,6 +14,7 @@ from app.models import (
     ProductModifier,
 )
 from app.models.enums import MenuRuleType
+from app.utils import rate_limit
 from app.utils.auth import require_business
 from app.utils.responses import error, success
 
@@ -467,3 +468,37 @@ def delete_rule(rule_id):
     db.session.delete(item)
     db.session.commit()
     return success(message="Rule deleted")
+
+
+# --- Importar el menú desde fotos o PDF (el dueño, sin ayuda) ------------------------
+
+MENU_IMPORTS_PER_DAY = 15  # cada lectura es una llamada a Gemini que pagamos nosotros
+
+
+@bp.post("/import")
+@require_business("manager")
+def preview_import():
+    from app.services.gemini_text import extract_menu, mark_existing, read_menu_uploads
+
+    business = g.current_business
+    if rate_limit.is_limited("menu_import", str(business.id), window_seconds=86400, max_hits=MENU_IMPORTS_PER_DAY):
+        return error("Ya leíste muchos menús hoy. Intenta mañana o agrega los productos a mano.", 429)
+    files, problem = read_menu_uploads(request.files.getlist("files"))
+    if problem:
+        return error(problem, 400)
+    rate_limit.hit("menu_import", str(business.id), window_seconds=86400, max_hits=MENU_IMPORTS_PER_DAY)
+    try:
+        menu = extract_menu(files)
+    except Exception as exc:
+        current_app.logger.warning("Menu import failed business=%s: %s", business.id, exc)
+        return error("No pudimos leer el menú. Prueba con fotos más claras.", 502)
+    return success(mark_existing(business, menu))
+
+
+@bp.post("/import/apply")
+@require_business("manager")
+def apply_import():
+    from app.services.gemini_text import create_menu
+
+    created = create_menu(g.current_business, request.get_json(silent=True) or {})
+    return success(created, "Menú creado", 201)

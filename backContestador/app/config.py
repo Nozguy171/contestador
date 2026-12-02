@@ -24,7 +24,7 @@ class Config:
         if SQLALCHEMY_DATABASE_URI.startswith("postgresql")
         else {}
     )
-    MAX_CONTENT_LENGTH = 6 * 1024 * 1024
+    MAX_CONTENT_LENGTH = 16 * 1024 * 1024  # menú: hasta 8 fotos/PDF en una sola subida
     JWT_SECRET_KEY = os.getenv("JWT_SECRET_KEY", "change-me-jwt")
     JWT_ACCESS_TOKEN_EXPIRES = 60 * 60 * 12
     CORS_ORIGINS = [origin.strip() for origin in os.getenv("CORS_ORIGINS", "*").split(",") if origin.strip()]

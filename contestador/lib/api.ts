@@ -1953,8 +1953,38 @@ export interface AdminAlert {
 export interface ImportedMenu {
   categories: Array<{
     name: string
-    products: Array<{ name: string; description: string; price: number; modifiers: Array<{ group: string; name: string; price: number }> }>
+    products: Array<{
+      name: string
+      description: string
+      price: number
+      aliases?: string[]
+      exists?: boolean
+      modifiers: Array<{ group: string; name: string; price: number }>
+    }>
   }>
+}
+
+export interface MenuImportResult {
+  categories: number
+  products: number
+  skipped: number
+}
+
+function menuFiles(files: File[]) {
+  const body = new FormData()
+  for (const file of files) body.append("files", file)
+  return body
+}
+
+// El dueño importa su propio menú desde fotos o PDF.
+export async function previewMenuImport(files: File[]) {
+  const response = await apiFetch<{ data: ImportedMenu }>("/api/v1/menu/import", { method: "POST", auth: true, body: menuFiles(files) })
+  return response.data
+}
+
+export async function applyMenuImport(menu: ImportedMenu) {
+  const response = await apiFetch<{ data: MenuImportResult }>("/api/v1/menu/import/apply", { method: "POST", auth: true, body: JSON.stringify(menu) })
+  return response.data
 }
 
 export function payAdminInvoice(id: number, payload: { method?: string; reference?: string }) {
@@ -2026,14 +2056,12 @@ export function releaseAdminTwilioNumber(businessId: number) {
   })
 }
 
-export function previewAdminMenuImport(businessId: number, file: File) {
-  const body = new FormData()
-  body.append("file", file)
-  return adminRequest<ImportedMenu>(`/businesses/${businessId}/menu-import`, { method: "POST", body })
+export function previewAdminMenuImport(businessId: number, files: File[]) {
+  return adminRequest<ImportedMenu>(`/businesses/${businessId}/menu-import`, { method: "POST", body: menuFiles(files) })
 }
 
 export function applyAdminMenuImport(businessId: number, menu: ImportedMenu) {
-  return adminRequest<{ categories: number; products: number }>(`/businesses/${businessId}/menu-import/apply`, {
+  return adminRequest<MenuImportResult>(`/businesses/${businessId}/menu-import/apply`, {
     method: "POST",
     body: JSON.stringify(menu),
   })
